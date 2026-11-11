@@ -1,6 +1,7 @@
 /** 停車場：附近路外停車場 + 即時剩餘車位（僅 TDX 啟用時提供，沒有模擬資料備援）。
  *
  * 停車資訊掛在 TDX 的 /v1/Parking（不是 /v2）底下，回傳是「包一層外殼物件」而不是直接一個陣列。 */
+import { cached } from "./cache";
 import { tdxEnabled, type Env } from "./env";
 import { haversineMeters } from "./geo";
 import { asArray, CITIES, tdxGet, zhText, type Json } from "./tdx";
@@ -42,12 +43,22 @@ async function fetchNearbyParkingLotsTdx(env: Env, lat: number, lng: number, rad
   }
   if (!lotsById.size) return [];
 
+  // 整個城市的即時車位每個使用者都一樣，快取 60 秒共用，節省 TDX 免費額度
   const availabilityById = new Map<string, Json>();
   for (const city of CITIES) {
-    const data = await tdxGet(env, `/v1/Parking/OffStreet/ParkingAvailability/City/${city}`);
-    for (const item of asArray((data as Json)?.ParkingAvailabilities)) {
-      if (item.CarParkID) availabilityById.set(item.CarParkID, item);
-    }
+    const items = await cached(env, `parking:availability:${city}`, 60, async () => {
+      const data = await tdxGet(env, `/v1/Parking/OffStreet/ParkingAvailability/City/${city}`);
+      return asArray((data as Json)?.ParkingAvailabilities)
+        .filter((item) => item.CarParkID)
+        .map((item) => ({
+          CarParkID: item.CarParkID,
+          TotalSpaces: item.TotalSpaces,
+          AvailableSpaces: item.AvailableSpaces,
+          FullStatus: item.FullStatus,
+          ServiceStatus: item.ServiceStatus,
+        }));
+    });
+    for (const item of items) availabilityById.set(item.CarParkID, item);
   }
 
   return [...lotsById.values()].map((lot) => {

@@ -287,7 +287,9 @@ export async function getRouteDetail(env: Env, routeId: string) {
   const route = await (await getBusStore(env)).getRoute(routeId);
   if (!route || !route.outbound || !route.inbound) return null;
 
-  const etaByUid = tdxEnabled(env) ? await fetchEtaByStopUid(env, route.city, route.name) : null;
+  // 內建示範路線沒有城市資訊（city 為空），無法查 TDX，維持模擬到站狀態
+  const etaByUid =
+    tdxEnabled(env) && route.city ? await fetchEtaByStopUid(env, route.city, route.name) : null;
   return {
     id: route.id,
     name: route.name,

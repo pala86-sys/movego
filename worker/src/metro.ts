@@ -384,6 +384,23 @@ export function planRoute(
 
 // ---------------------------------------------------------------- 即時看板／附近站
 
+/** 依序查詢各捷運系統（TRTC／NTMC）；只要有一個成功就算成功，全部失敗才丟出錯誤。
+ * 避免某個系統的端點暫時異常（例如 NTMC 回 400）就讓整個查詢掛掉。 */
+async function eachRailSystem(fn: (railSystem: string) => Promise<void>): Promise<void> {
+  let lastError: unknown = null;
+  let succeeded = 0;
+  for (const railSystem of RAIL_SYSTEMS) {
+    try {
+      await fn(railSystem);
+      succeeded += 1;
+    } catch (err) {
+      lastError = err;
+      console.warn(`捷運系統 ${railSystem} 查詢失敗，略過：`, String(err));
+    }
+  }
+  if (succeeded === 0 && lastError) throw lastError;
+}
+
 /** 回傳指定站名的即時列車看板；未啟用 TDX 時回傳 null。 */
 export async function getLiveboard(env: Env, stationName: string) {
   if (!tdxEnabled(env)) return null;
@@ -391,13 +408,13 @@ export async function getLiveboard(env: Env, stationName: string) {
   return cached(env, `metro:liveboard:${stationName}`, 60, async () => {
     const filter = `StationName/Zh_tw eq '${stationName.replace(/'/g, "''")}'`;
     const board: { destination: string; status: string }[] = [];
-    for (const railSystem of RAIL_SYSTEMS) {
+    await eachRailSystem(async (railSystem) => {
       const data = await tdxGet(env, `/v2/Rail/Metro/LiveBoard/${railSystem}`, { $filter: filter });
       for (const entry of asArray(data)) {
         const destination = zhText(entry.DestinationStationName) || entry.TripHeadSign || "";
         board.push({ destination, status: statusFromLiveboardEntry(entry) });
       }
-    }
+    });
     return board;
   });
 }
@@ -410,7 +427,7 @@ export async function fetchNearbyStationsTdx(
   radiusM = 500,
 ): Promise<NearbyItem[]> {
   const byName = new Map<string, NearbyItem>();
-  for (const railSystem of RAIL_SYSTEMS) {
+  await eachRailSystem(async (railSystem) => {
     const data = await tdxGet(env, `/v2/Rail/Metro/Station/${railSystem}`, {
       $spatialFilter: `nearby(${lat},${lng},${radiusM})`,
       $top: 30,
@@ -435,6 +452,6 @@ export async function fetchNearbyStationsTdx(
       const entry = byName.get(name)!;
       if (lineId && !entry.lines.includes(lineId)) entry.lines.push(lineId);
     }
-  }
+  });
   return [...byName.values()];
 }

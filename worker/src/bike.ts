@@ -1,4 +1,5 @@
 /** YouBike：附近站點基本資料 + 即時可借/可還（僅 TDX 啟用時提供，沒有模擬資料備援）。 */
+import { cached } from "./cache";
 import { tdxEnabled, type Env } from "./env";
 import { haversineMeters } from "./geo";
 import { asArray, CITIES, tdxGet, zhText, type Json } from "./tdx";
@@ -53,12 +54,24 @@ async function fetchNearbyBikeStationsTdx(env: Env, lat: number, lng: number, ra
   }
   if (!stationsByUid.size) return [];
 
+  // 整個城市的即時車況很大且每個使用者都一樣，快取 60 秒共用，大幅節省 TDX 免費額度
   const availabilityByUid = new Map<string, Json>();
   for (const city of CITIES) {
-    const data = await tdxGet(env, `/v2/Bike/Availability/City/${city}`);
-    for (const item of asArray(data)) {
-      if (item.StationUID) availabilityByUid.set(item.StationUID, item);
-    }
+    const items = await cached(env, `bike:availability:${city}`, 60, async () => {
+      const compact: Json[] = [];
+      for (const item of asArray(await tdxGet(env, `/v2/Bike/Availability/City/${city}`))) {
+        if (!item.StationUID) continue;
+        compact.push({
+          StationUID: item.StationUID,
+          ServiceStatus: item.ServiceStatus,
+          AvailableRentBikes: item.AvailableRentBikes,
+          AvailableReturnBikes: item.AvailableReturnBikes,
+          AvailableRentBikesDetail: item.AvailableRentBikesDetail,
+        });
+      }
+      return compact;
+    });
+    for (const item of items) availabilityByUid.set(item.StationUID, item);
   }
 
   return [...stationsByUid.values()].map((station) => ({
