@@ -1,7 +1,7 @@
 /** 統一的後端 API 呼叫層：前端只透過這層與後端溝通，不會接觸任何金鑰或第三方 API。
  *
  * 本機開發時走 Vite proxy（相對路徑 /api）；正式部署時（Cloudflare Worker）API 與前端同網域，維持相對路徑即可；若後端是不同網域的獨立服務，
- * 需在建置時透過 VITE_API_BASE_URL 指定完整後端網址（例如 https://movego-backend.onrender.com/api）。
+ * 需在建置時透過 VITE_API_BASE_URL 指定完整後端網址（例如 https://api.example.com/api）。
  */
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
