@@ -9,18 +9,29 @@ import { mockArrivalStatus } from "./mock";
 // 找不到定位權限時，預設以台北車站為中心搜尋附近站牌
 const DEFAULT_CENTER: [number, number] = [25.0478, 121.517];
 
+/** 「台／臺」視為同字（TDX 站名用「臺」，使用者多半輸入「台」）。 */
+const unifyTai = (text: string) => text.replace(/臺/g, "台");
+
 /** 依站牌名稱搜尋，回傳該站牌上所有經過的公車路線與（模擬）到站狀態。 */
 export async function searchStop(env: Env, keyword: string) {
   keyword = keyword.trim();
   if (!keyword) return [];
 
-  const routes = await (await getBusStore(env)).routesWithStop(keyword);
+  // D1 以 LIKE 預先篩選，所以兩種寫法都要查；之後在記憶體內用統一字形精確比對
+  const store = await getBusStore(env);
+  const variants = new Set([keyword, keyword.replace(/台/g, "臺"), keyword.replace(/臺/g, "台")]);
+  const byId = new Map<string, Awaited<ReturnType<typeof store.routesWithStop>>[number]>();
+  for (const variant of variants) {
+    for (const route of await store.routesWithStop(variant)) byId.set(route.id, route);
+  }
+  const routes = [...byId.values()];
+  const needle = unifyTai(keyword);
 
   const matchedNames = new Set<string>();
   for (const route of routes) {
     for (const direction of [route.outbound, route.inbound]) {
       for (const stop of direction?.stops ?? []) {
-        if (stop.name.includes(keyword)) matchedNames.add(stop.name);
+        if (unifyTai(stop.name).includes(needle)) matchedNames.add(stop.name);
       }
     }
   }
