@@ -1,0 +1,4 @@
+# 複製為 .dev.vars（本機開發用，已被 .gitignore 排除）
+USE_TDX=false
+TDX_CLIENT_ID=your_tdx_client_id
+TDX_CLIENT_SECRET=your_tdx_client_secret

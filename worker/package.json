@@ -1,0 +1,24 @@
+{
+  "name": "movego-worker",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "build:web": "npm --prefix ../frontend run build",
+    "deploy": "npm run build:web && wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "db:init": "wrangler d1 execute movego --remote --file=schema.sql",
+    "db:init:local": "wrangler d1 execute movego --local --file=schema.sql",
+    "sync:bus": "node scripts/sync-bus.mjs",
+    "db:sync:bus": "wrangler d1 execute movego --remote --file=.generated/bus.sql",
+    "db:sync:bus:local": "wrangler d1 execute movego --local --file=.generated/bus.sql"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261110.1",
+    "typescript": "^5.5.4",
+    "vitest": "^2.1.8",
+    "wrangler": "^4.0.0"
+  }
+}

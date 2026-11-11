@@ -180,7 +180,7 @@ python -m pip install pip-system-certs
 
 安裝後需要重新啟動 `uvicorn`（新套件透過 Python 啟動時的 hook 生效，單純程式碼變更觸發的 `--reload` 不會套用）。
 
-## 部署到雲端（GitHub + Render）
+## （舊版）部署到雲端：GitHub + Render
 
 專案根目錄的 [render.yaml](render.yaml) 是 Render 的 Blueprint 設定檔，會一次部署兩個服務：`movego-backend`（FastAPI）與 `movego-frontend`（前端靜態網站建置後的產物）。
 
@@ -214,6 +214,69 @@ git push -u origin main
 部署完成後，手機直接開 `https://movego-frontend.onrender.com`（換成你實際的網址）即可，不再受區網限制，也可以直接安裝成 PWA。
 
 Render 免費方案的服務在閒置一段時間後會休眠，下次有人連入時第一次請求會慢個十幾秒喚醒，屬正常現象。
+
+## 部署到 Cloudflare（Worker + 靜態資源，單一服務）
+
+整個專案跑在 Cloudflare 上：[worker/](worker/) 是 TypeScript 寫的 Worker（取代原本的 FastAPI 後端），
+同時負責 `/api/*` 與提供前端 PWA 靜態檔（`frontend/dist`）。前後端同網域，因此**不需要 CORS，也不需要 `VITE_API_BASE_URL`**，
+也沒有 Render 免費方案的休眠等待。
+
+```
+worker/
+  src/index.ts      路由與錯誤處理（HTTP 進出）
+  src/{metro,bus,stop,bike,parking}.ts   各功能邏輯
+  src/tdx.ts        TDX OAuth + API 用戶端
+  src/cache.ts      記憶體 + KV 短時效快取（保護 TDX 免費額度）
+  src/data/*.json   內建模擬資料（USE_TDX=false 時使用）
+  schema.sql        D1 資料表（公車路線／站牌）
+  scripts/sync-bus.mjs   從 TDX 同步全量公車路線，產生匯入 D1 的 SQL
+```
+
+### 第一次部署
+
+```bash
+cd worker
+npm install
+npx wrangler login
+
+# 1. 設定 TDX 金鑰（只存在 Cloudflare，不會進版本控制）
+npx wrangler secret put TDX_CLIENT_ID
+npx wrangler secret put TDX_CLIENT_SECRET
+
+# 2. 建置前端並部署（首次會自動建立 D1 資料庫與 KV 命名空間）
+npm run deploy
+
+# 3. 建立公車路線資料表，並從 TDX 同步全量路線（約幾分鐘；路線很少變動，之後幾個月再同步一次即可）
+npm run db:init
+TDX_CLIENT_ID=... TDX_CLIENT_SECRET=... npm run sync:bus
+npm run db:sync:bus
+```
+
+> 步驟 3 之前，公車功能會先使用內建的 5 條示範路線；`db:sync:bus` 匯入後自動切換成真實路線，不需重新部署。
+> 若不想串接 TDX，把 [worker/wrangler.jsonc](worker/wrangler.jsonc) 的 `USE_TDX` 改成 `"false"` 即可，全部使用模擬資料。
+> 若 `wrangler deploy` 沒有自動建立 D1/KV（舊版 wrangler），請自行 `wrangler d1 create movego` / `wrangler kv namespace create CACHE`，把回傳的 id 填進 wrangler.jsonc。
+
+### 本機開發
+
+```bash
+# 終端機 1：Worker（預設 http://127.0.0.1:8787；本機 D1/KV 由 wrangler 模擬）
+cd worker
+cp .dev.vars.example .dev.vars      # 填入 TDX 金鑰，或維持 USE_TDX=false
+npm run db:init:local               # 只需第一次
+npm run dev
+
+# 終端機 2：前端（Vite 會把 /api 代理到 8787）
+cd frontend
+npm run dev
+```
+
+測試：`cd worker && npm test`（由原 Python 測試移植的 19 個純函式測試）。
+
+### 與舊版（FastAPI + Render）的差異
+
+- 原本的 `backend/`（FastAPI）與 `render.yaml` 已不再使用，確認 Cloudflare 版本運作正常後可以刪除。
+- 公車路線同步從「後端啟動時自動同步」改成手動執行 `sync:bus`（Worker 免費方案單次請求 CPU 時間只有 10ms，解析數 MB 的 TDX 回應會超時）。
+- 捷運路線規劃修正了一個小問題：從轉乘站出發時，第一段路線原本可能標成錯的線。
 
 ## 尚未包含（刻意留給後續版本）
 

@@ -29,6 +29,8 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: "/index.html",
+        // API 請求不可被 SPA fallback 吃掉
+        navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {
             // NetworkFirst：連得上就一定拿新資料；離線時才退回快取。
@@ -63,7 +65,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/api": {
-        target: "http://127.0.0.1:8000",
+        target: "http://127.0.0.1:8787", // wrangler dev 預設埠（改用舊 FastAPI 後端時改回 8000）
         changeOrigin: true
       }
     }

@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "movego",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-01-01",
+  "assets": {
+    // 前端建置產物；/api/* 先交給 Worker，其餘走靜態檔，找不到時回 index.html（SPA）
+    "directory": "../frontend/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "vars": {
+    // true：串接 TDX 真實資料（需用 wrangler secret 設定 TDX_CLIENT_ID / TDX_CLIENT_SECRET）
+    // false：使用內建模擬資料
+    "USE_TDX": "true"
+  },
+  // 以下兩個資源首次 `wrangler deploy` 時會自動建立（wrangler 4.45+）；也可自行建立後填入 id
+  "d1_databases": [{ "binding": "DB", "database_name": "movego" }],
+  "kv_namespaces": [{ "binding": "CACHE" }],
+  "observability": { "enabled": true }
+}
