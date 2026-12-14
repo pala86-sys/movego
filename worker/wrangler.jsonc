@@ -18,5 +18,11 @@
   // 以下兩個資源首次 `wrangler deploy` 時會自動建立（wrangler 4.45+）；也可自行建立後填入 id
   "d1_databases": [{ "binding": "DB", "database_name": "movego" }],
   "kv_namespaces": [{ "binding": "CACHE" }],
-  "observability": { "enabled": true }
+  // invocation_logs 會記下含查詢字串（座標、起訖站）的完整網址，關閉；只保留程式自己寫的紀錄
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } },
+  // 每個來源 IP 每分鐘上限（各 Cloudflare 節點分開計算），只用來擋濫用；
+  // TDX 免費會員每分鐘 5 次由快取與 429 冷卻因應
+  "ratelimits": [
+    { "name": "API_LIMITER", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }
+  ]
 }

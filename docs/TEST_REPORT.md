@@ -1,5 +1,15 @@
 # 測試結果
 
+## 2026-12-14 Phase 6
+
+| 項目 | 結果 |
+|---|---|
+| Worker 型別檢查、測試、`wrangler deploy --dry-run` | 通過；50 通過 |
+| 前端 lint、建置、測試（含舊資料遷移） | 通過；33 通過 |
+
+- 瀏覽器（本機 `wrangler dev`）：CSP 下各頁可用、地圖圖磚載入、未見違規事件；更新提示 → 重新載入 → 收藏保留。
+- 未執行：Lighthouse、Playwright、實機、iOS Safari、正式環境。
+
 ## 2026-12-14 Phase 5
 
 | 項目 | 結果 |

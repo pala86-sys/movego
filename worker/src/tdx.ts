@@ -31,6 +31,14 @@ export function zhText(field: Json | null | undefined): string {
   return field.Zh_tw || field.Zh_TW || "";
 }
 
+/** 紀錄用：去掉站碼、車次、日期與路線名稱，避免留下使用者查了什麼。 */
+export function logPath(url: string | URL): string {
+  return new URL(String(url)).pathname
+    .replace(/^\/api\/basic/, "")
+    .replace(/(\/City\/[A-Za-z]+)\/.+$/, "$1/:route")
+    .replace(/\/\d[\d-]*(?=\/|$)/g, "/:n");
+}
+
 // 限流冷卻（每個 isolate 各自記錄）：期間內直接失敗，不再打上游
 let cooldownUntil = 0;
 
@@ -43,9 +51,16 @@ async function send(url: string | URL, init: RequestInit, label: string): Promis
   const waitMs = cooldownUntil - Date.now();
   if (waitMs > 0) throw new TDXError(`TDX 限流冷卻中：${label}`, Math.ceil(waitMs / 1000));
   let response: Response;
+  const started = Date.now();
+  const log = (status: number) =>
+    console.log(
+      JSON.stringify({ evt: "tdx", api: logPath(url), status, ms: Date.now() - started }),
+    );
   try {
     response = await fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    log(response.status);
   } catch (err) {
+    log(0);
     throw new TDXError(`${label} 呼叫失敗：${err}`);
   }
   if (response.status === 429) {

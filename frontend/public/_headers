@@ -1,3 +1,11 @@
+# 全站安全標頭。地圖圖磚來自 OpenStreetMap（頁面載入與 Service Worker 快取都需要）
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.tile.openstreetmap.org; connect-src 'self' https://*.tile.openstreetmap.org; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: geolocation=(self), camera=(), microphone=(), payment=()
+
 # Service Worker 與 manifest 不可被長期快取，否則 PWA 無法更新
 /sw.js
   Cache-Control: no-cache

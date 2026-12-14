@@ -58,7 +58,7 @@ async function fetchStationsTdx(env: Env, lat: number, lng: number, radiusM = 50
 
 async function fetchNearbyBikeStationsTdx(env: Env, lat: number, lng: number) {
   const [cellLat, cellLng] = [roundCoord(lat), roundCoord(lng)];
-  const stationEntry = await cachedEntry(env, `nearby:bike:${cellLat},${cellLng}`, 600, () =>
+  const stationEntry = await cachedEntry(env, `nearby:bike:${cellLat},${cellLng}`, 6 * 60 * 60, () =>
     fetchStationsTdx(env, cellLat, cellLng),
   );
   const entries: CacheEntry<Json[]>[] = [];

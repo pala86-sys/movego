@@ -77,3 +77,7 @@
 | `/api/rail/tra/board` | `station` | 60 秒 |
 
 - `delay_minutes` 為 `null` 代表沒有即時回報，不代表準點。
+
+## 限流
+
+每個 IP 每分鐘超過 120 次回 429（`RATE_LIMITED`，含 `Retry-After`）。

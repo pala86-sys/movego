@@ -112,8 +112,8 @@ export async function getNearbyStops(env: Env, lat: number | null, lng: number |
 
   const [centerLat, centerLng] = lat !== null && lng !== null ? [lat, lng] : DEFAULT_CENTER;
   const [cellLat, cellLng] = [roundCoord(centerLat), roundCoord(centerLng)];
-  // 站牌位置幾乎不變：同一座標格的使用者共用 10 分鐘
-  const entry = await cachedEntry(env, `nearby:stop:${cellLat},${cellLng}`, 600, async () => {
+  // 站牌位置幾乎不變：同一座標格的使用者共用 6 小時，少打幾次 TDX（免費會員每分鐘 5 次）
+  const entry = await cachedEntry(env, `nearby:stop:${cellLat},${cellLng}`, 6 * 60 * 60, async () => {
     const [busStops, metroStations] = await Promise.all([
       fetchNearbyStopsTdx(env, cellLat, cellLng),
       fetchNearbyStationsTdx(env, cellLat, cellLng),

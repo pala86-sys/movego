@@ -50,7 +50,7 @@ async function fetchLotsTdx(env: Env, lat: number, lng: number, radiusM = 800) {
 
 async function fetchNearbyParkingLotsTdx(env: Env, lat: number, lng: number) {
   const [cellLat, cellLng] = [roundCoord(lat), roundCoord(lng)];
-  const lotEntry = await cachedEntry(env, `nearby:parking:${cellLat},${cellLng}`, 600, () =>
+  const lotEntry = await cachedEntry(env, `nearby:parking:${cellLat},${cellLng}`, 6 * 60 * 60, () =>
     fetchLotsTdx(env, cellLat, cellLng),
   );
   const entries: CacheEntry<Json[]>[] = [];

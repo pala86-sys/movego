@@ -5,6 +5,7 @@ import BackupPanel from "@/components/BackupPanel.vue";
 import HomeSettings from "@/components/HomeSettings.vue";
 import SegmentedControl from "@/components/SegmentedControl.vue";
 import TopBar from "@/components/TopBar.vue";
+import { useInstall } from "@/composables/useInstall";
 import { useTheme, type TextSize, type ThemePreference } from "@/composables/useTheme";
 import { useCommutesStore } from "@/stores/commutes";
 import { useCustomRoutesStore } from "@/stores/customRoutes";
@@ -27,6 +28,8 @@ const homePrefs = useHomePrefsStore();
 const searchesStore = useRecentSearchesStore();
 const remindersStore = useRemindersStore();
 const { appearance, setPreference, setAppearance } = useTheme();
+
+const { canInstall, installed, install } = useInstall();
 
 const version = __APP_VERSION__;
 const buildDate = __BUILD_DATE__;
@@ -228,6 +231,21 @@ async function run(action: (typeof actions)[number]) {
       </div>
     </div>
 
+    <h2 class="section-title">安裝到主畫面</h2>
+    <div class="card">
+      <p v-if="installed">你正在使用已安裝的 MoveGo。</p>
+      <template v-else>
+        <button v-if="canInstall" type="button" class="btn btn-block" @click="install">
+          安裝 MoveGo
+        </button>
+        <ul>
+          <li>iPhone／iPad：用 Safari 開啟，點「分享」→「加入主畫面」。</li>
+          <li>Android：Chrome 選單 →「安裝應用程式」或「加到主畫面」。</li>
+          <li>電腦：Chrome 或 Edge 網址列右側的安裝圖示。</li>
+        </ul>
+      </template>
+    </div>
+
     <h2 class="section-title">關於 MoveGo</h2>
     <div class="card about">
       <p>版本 {{ version }}（建置日期 {{ buildDate }}）</p>
@@ -241,6 +259,7 @@ async function run(action: (typeof actions)[number]) {
           <li>全站搜尋、我的通勤、收藏排序與備份</li>
           <li>公車前景到站提醒、捷運首末班車、首頁個人化</li>
           <li>台鐵與高鐵時刻查詢、出門時間建議</li>
+          <li>有新版本時先詢問再更新</li>
         </ul>
       </details>
       <details>
@@ -256,8 +275,8 @@ async function run(action: (typeof actions)[number]) {
           <li>收藏、通勤、住家與公司車站、查詢紀錄與設定只存在你的裝置上，不需要帳號。</li>
           <li>只有在你按下「定位」時才取得位置，不會持續追蹤。</li>
           <li>
-            查詢附近交通時，座標會傳到本服務以查詢資料；伺服器紀錄可能包含請求網址中的座標，查詢結果會以約
-            100 公尺精度的座標短暫快取。
+            查詢附近交通時，座標會傳到本服務以查詢資料；本服務的紀錄不含請求網址與座標，查詢結果會以約
+            100 公尺精度的座標短暫快取。為避免濫用，會依 IP 位址限制查詢頻率。
           </li>
           <li>顯示地圖時，你的瀏覽器會向 OpenStreetMap 下載目前畫面範圍的圖磚。</li>
           <li>點「導航」才會開啟 Google 地圖並帶入目的地座標。</li>

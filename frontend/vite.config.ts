@@ -16,13 +16,14 @@ export default defineConfig({
   plugins: [
     vue(),
     VitePWA({
-      registerType: "autoUpdate",
+      // 有新版本時先提示，使用者按下才重新載入，避免打斷操作
+      registerType: "prompt",
       devOptions: { enabled: true },
       includeAssets: ["icons/icon-192.png", "icons/icon-512.png", "favicon.ico"],
       manifest: {
-        name: "大台北即時交通查詢",
-        short_name: "大台北交通",
-        description: "台北捷運、公車路線、站牌與到站資訊查詢工具",
+        name: "MoveGo 智慧交通生活助手",
+        short_name: "MoveGo",
+        description: "想去哪，就出發。大台北捷運、公車、台鐵、高鐵查詢",
         theme_color: "#0070bd",
         background_color: "#ffffff",
         display: "standalone",
@@ -32,10 +33,16 @@ export default defineConfig({
         icons: [
           { src: "icons/icon-192.png", sizes: "192x192", type: "image/png" },
           { src: "icons/icon-512.png", sizes: "512x512", type: "image/png" },
-          { src: "icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }
+          {
+            src: "icons/icon-maskable-512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "maskable"
+          }
         ]
       },
       workbox: {
+        cleanupOutdatedCaches: true,
         navigateFallback: "/index.html",
         // API 請求不可被 SPA fallback 吃掉
         navigateFallbackDenylist: [/^\/api\//],

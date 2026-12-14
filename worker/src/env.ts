@@ -5,6 +5,8 @@ export interface Env {
   /** 跨 isolate 共用的短時效快取（TDX token、即時資料），省 TDX 免費額度 */
   CACHE?: KVNamespace;
   USE_TDX?: string;
+  /** 依來源 IP 限流；未綁定（本機測試）時不限 */
+  API_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
   /** "false" 可單獨關閉台鐵／高鐵，節省 TDX 額度 */
   RAIL_ENABLED?: string;
   TDX_CLIENT_ID?: string;

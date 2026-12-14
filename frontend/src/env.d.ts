@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+/// <reference types="vite-plugin-pwa/vue" />
 
 /** 建置時由 vite.config.ts 注入 */
 declare const __APP_VERSION__: string;

@@ -238,12 +238,28 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
   throw notFound("Not Found");
 }
 
-export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url);
+/** 紀錄用的端點名稱：不含路線代碼等參數。 */
+function routeName(path: string): string {
+  if (path.startsWith("/api/bus/") && path !== "/api/bus/search") return "/api/bus/:id";
+  return path;
+}
 
-    // 理論上 run_worker_first 只會把 /api/* 送進來；其他路徑保險起見交給靜態資源
-    if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
+async function rateLimited(request: Request, env: Env): Promise<boolean> {
+  if (!env.API_LIMITER) return false;
+  try {
+    const key = request.headers.get("CF-Connecting-IP") ?? "unknown";
+    return !(await env.API_LIMITER.limit({ key })).success;
+  } catch {
+    // 限流服務故障時照常服務
+    return false;
+  }
+}
+
+async function handleApi(request: Request, env: Env, url: URL): Promise<Response> {
+
+    if (await rateLimited(request, env)) {
+      return errorResponse(new HttpError(429, "查詢太頻繁，請稍後再試", "RATE_LIMITED", 60));
+    }
 
     try {
       return await route(request, env, url);
@@ -263,5 +279,27 @@ export default {
       console.error("未預期的錯誤：", err);
       return errorResponse(new HttpError(500, "Internal Server Error", "INTERNAL"));
     }
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+
+    // 理論上 run_worker_first 只會把 /api/* 送進來；其他路徑保險起見交給靜態資源
+    if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
+
+    const started = Date.now();
+    const response = await handleApi(request, env, url);
+    // 簡易監控：次數、錯誤率、回應時間、快取命中（cache=CACHED）。不記參數、座標與 IP
+    console.log(
+      JSON.stringify({
+        evt: "api",
+        route: response.status === 404 ? "not-found" : routeName(url.pathname),
+        status: response.status,
+        ms: Date.now() - started,
+        cache: response.headers.get("X-Data-Freshness") ?? undefined,
+      }),
+    );
+    return response;
   },
 } satisfies ExportedHandler<Env>;

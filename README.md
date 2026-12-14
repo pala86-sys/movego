@@ -214,7 +214,7 @@ npm run db:sync:bus
 
 ### 回滾
 
-`cd worker && npx wrangler rollback` 可退回上一版 Worker 與靜態檔。本版沒有資料庫結構變更。
+完整的部署檢查與回滾步驟見 [docs/DEPLOY.md](docs/DEPLOY.md)，額度與成本見 [docs/COST.md](docs/COST.md)。
 
 ## 尚未包含（刻意留給後續版本）
 

@@ -72,8 +72,8 @@ async function errorFrom(response: Response): Promise<ApiError> {
   } catch {
     // 非 JSON 錯誤頁
   }
-  // 後端的 404／422／503 訊息是給使用者看的中文；其他狀態一律用通用訊息
-  const show = [404, 422, 503].includes(response.status) && detail;
+  // 後端的 404／422／429／503 訊息是給使用者看的中文；其他狀態一律用通用訊息
+  const show = [404, 422, 429, 503].includes(response.status) && detail;
   return new ApiError(show ? detail : UNAVAILABLE, response.status);
 }
 

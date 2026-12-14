@@ -6,7 +6,7 @@ import type { Env } from "../src/env";
 import worker from "../src/index";
 import { planRoute, splitKnownSpur, statusFromLiveboardEntry, type MetroLine, loadLines } from "../src/metro";
 import { statusFromAvailability } from "../src/parking";
-import { resetCooldown } from "../src/tdx";
+import { logPath, resetCooldown } from "../src/tdx";
 
 const NOW = Date.parse("2026-12-14T10:00:00+08:00");
 
@@ -421,5 +421,36 @@ describe("台鐵與高鐵", () => {
     for (const e of [env({ USE_TDX: "false" }), env({ RAIL_ENABLED: "false" })]) {
       expect((await get("/api/rail/tra/stations", e)).status).toBe(503);
     }
+  });
+});
+
+describe("限流與監控紀錄", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("超過每個 IP 的上限回 429 並附 Retry-After", async () => {
+    const limiter = { limit: vi.fn(async () => ({ success: false })) };
+    const res = await get("/api/health", env({ API_LIMITER: limiter }));
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBe("60");
+  });
+
+  it("限流服務故障時照常回應", async () => {
+    const limiter = { limit: async () => Promise.reject(new Error("down")) };
+    expect((await get("/api/health", env({ API_LIMITER: limiter }))).status).toBe(200);
+  });
+
+  it("紀錄不含座標、路線代碼與站碼", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await get("/api/stop/nearby?lat=25.0478&lng=121.517", env({ USE_TDX: "false" }));
+    await get("/api/bus/Taipei%3A307", env({ USE_TDX: "false" }));
+    const text = log.mock.calls.flat().join(" ");
+    expect(text).toContain('"route":"/api/stop/nearby"');
+    expect(text).not.toMatch(/25\.0478|121\.517|307/);
+    expect(
+      logPath("https://x/api/basic/v3/Rail/TRA/DailyTrainTimetable/OD/1000/to/1020/2026-12-15"),
+    ).toBe("/v3/Rail/TRA/DailyTrainTimetable/OD/:n/to/:n/:n");
+    expect(logPath("https://x/api/basic/v2/Bus/EstimatedTimeOfArrival/City/Taipei/307")).toBe(
+      "/v2/Bus/EstimatedTimeOfArrival/City/Taipei/:route",
+    );
   });
 });
