@@ -11,6 +11,7 @@ import { useFreshness } from "@/composables/useFreshness";
 import { useCustomRoutesStore } from "@/stores/customRoutes";
 import { useMetroStore } from "@/stores/metro";
 import type { Commute } from "@/utils/commute";
+import { minutesUntilLeave, planLeave } from "@/utils/leave";
 import { displayStatus, type DataMeta } from "@/utils/freshness";
 import { itemLocation } from "@/utils/navigation";
 
@@ -18,6 +19,8 @@ const props = defineProps<{
   commute: Commute;
   /** 目前時段的通勤：才會查即時到站，節省 TDX 額度 */
   active: boolean;
+  /** 由首頁時鐘提供，出門提示才會跟著更新 */
+  now?: Date;
 }>();
 
 const customRoutes = useCustomRoutesStore();
@@ -73,6 +76,11 @@ async function load() {
   }
 }
 
+const leave = computed(() => planLeave(props.commute, minutes.value));
+const soon = computed(() =>
+  leave.value ? minutesUntilLeave(props.commute, leave.value, props.now) : null
+);
+
 const freshness = useFreshness(() => meta.value, load);
 onMounted(load);
 watch(() => [props.commute, props.active], load);
@@ -86,6 +94,12 @@ watch(() => [props.commute, props.active], load);
         <span class="item-title">{{ commute.name }}</span>
         <span v-if="active" class="now">現在時段</span>
         <span class="item-sub">{{ detail }}</span>
+        <span v-if="leave" class="item-sub leave" :class="{ soon: soon !== null }">
+          <template v-if="soon !== null">
+            {{ soon === 0 ? "現在該出門了" : `${soon} 分鐘後該出門` }}・
+          </template>
+          建議 {{ leave.previousDay ? "前一天 " : "" }}{{ leave.leaveAt }} 出門（預估）
+        </span>
       </span>
     </span>
     <StatusBadge
@@ -116,6 +130,11 @@ watch(() => [props.commute, props.active], load);
   color: var(--color-primary);
   font-size: var(--font-xs);
   font-weight: 700;
+}
+
+.leave.soon {
+  color: var(--color-danger-text);
+  font-weight: 800;
 }
 
 .nowrap {

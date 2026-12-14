@@ -78,6 +78,13 @@ export const METRO_TRANSFERS: Record<string, RailSystem[]> = {
   松山: ["tra"]
 };
 
+/** 鐵路車站對應可轉乘的捷運站名；沒有則回 null。 */
+export function metroStationFor(system: RailSystem, railName: string): string | null {
+  const name = railName.replace(/臺/g, "台");
+  const metro = name === "台北" ? "台北車站" : name;
+  return METRO_TRANSFERS[metro]?.includes(system) ? metro : null;
+}
+
 export const delayText = (minutes: number) => (minutes > 0 ? `晚 ${minutes} 分` : "準點");
 
 /** 區間鍵值："tra|1000|1020"；單一車站："tra|1000"。 */

@@ -30,15 +30,23 @@ export interface Commute {
   start: string;
   end: string;
   createdAt: number;
+  /** 出門建議：希望抵達時間 "HH:MM"、步行與緩衝分鐘、自行填寫的車程 */
+  arriveBy?: string;
+  walkMinutes?: number;
+  bufferMinutes?: number;
+  rideMinutes?: number;
 }
 
 const text = (v: unknown) => typeof v === "string";
+const minutes = (v: unknown) => v === undefined || (typeof v === "number" && v >= 0 && v <= 600);
 
 /** 讀取或匯入時的結構檢查 */
 export function isCommute(value: Record<string, unknown>): boolean {
   if (!text(value.id) || !text(value.name) || !text(value.start) || !text(value.end)) return false;
   if (!Array.isArray(value.days) || !value.days.every((d) => typeof d === "number")) return false;
   if (!(COMMUTE_ICONS as readonly unknown[]).includes(value.icon)) return false;
+  if (value.arriveBy !== undefined && !/^\d{2}:\d{2}$/.test(String(value.arriveBy))) return false;
+  if (![value.walkMinutes, value.bufferMinutes, value.rideMinutes].every(minutes)) return false;
   if (value.mode === "metro") {
     return text(value.customRouteId) || (text(value.from) && text(value.to));
   }

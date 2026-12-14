@@ -14,10 +14,12 @@ import TopBar from "@/components/TopBar.vue";
 import { useFreshness } from "@/composables/useFreshness";
 import { useRailStore } from "@/stores/rail";
 import { useRecentQueriesStore } from "@/stores/recentQueries";
+import { useSettingsStore } from "@/stores/settings";
 import type { DataMeta } from "@/utils/freshness";
 import {
   COMMON_STATIONS,
   delayText,
+  metroStationFor,
   RAIL_LABELS,
   railKey,
   taipeiNow,
@@ -32,6 +34,7 @@ import {
 const route = useRoute();
 const router = useRouter();
 const railStore = useRailStore();
+const settings = useSettingsStore();
 const recent = useRecentQueriesStore();
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
@@ -61,6 +64,20 @@ async function loadStations() {
     if (wanted === system.value) stationError.value = (err as Error).message;
   }
 }
+
+// 起訖站的接駁資訊：可轉乘的捷運站與附近 YouBike
+const connections = computed(() =>
+  [from.value, tab.value === "board" ? "" : to.value].flatMap((id) => {
+    const station = stations.value.find((s) => s.id === id);
+    if (!station) return [];
+    const metroName = metroStationFor(system.value, station.name);
+    const bike =
+      settings.flags.nearby && settings.flags.nearbyYoubike && station.lat
+        ? { tab: "bike", id: "", lat: String(station.lat), lng: String(station.lng) }
+        : null;
+    return metroName || bike ? [{ id, name: station.name, metroName, bike }] : [];
+  })
+);
 
 // ---------- 日期與時間（台灣時區）
 const today = taipeiNow().date;
@@ -336,6 +353,27 @@ onMounted(async () => {
       </template>
     </div>
 
+    <div v-if="connections.length" class="card gap">
+      <h2 class="section-title">接駁</h2>
+      <div v-for="item in connections" :key="item.id" class="connection">
+        <span>{{ item.name }}站</span>
+        <router-link
+          v-if="item.metroName && settings.flags.metro"
+          class="btn btn-outline"
+          :to="'/metro/station/' + encodeURIComponent(item.metroName)"
+        >
+          捷運{{ item.metroName }}
+        </router-link>
+        <router-link
+          v-if="item.bike"
+          class="btn btn-outline"
+          :to="{ path: '/nearby', query: item.bike }"
+        >
+          附近 YouBike
+        </router-link>
+      </div>
+    </div>
+
     <p class="muted small">
       票價、餘票與訂票請至
       <a :href="TICKET_URLS[system]" target="_blank" rel="noopener noreferrer">
@@ -369,6 +407,18 @@ onMounted(async () => {
   gap: var(--space-1);
   font-size: var(--font-sm);
   font-weight: 700;
+}
+
+.connection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+}
+
+.connection span {
+  flex: 1;
 }
 
 .stars {

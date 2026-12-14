@@ -134,7 +134,7 @@ watch(favoriteStop, loadFavoriteStop);
           <div class="card">
             <ul v-if="commutes.length" class="list">
               <li v-for="item in commutes" :key="item.id">
-                <CommuteCard :commute="item" :active="isActiveNow(item, now)" />
+                <CommuteCard :commute="item" :active="isActiveNow(item, now)" :now="now" />
               </li>
             </ul>
             <template v-else>

@@ -46,6 +46,10 @@ export const useMetroStore = defineStore("metro", {
     liveboardMeta: null
   }),
   actions: {
+    /** 捷運起訖的粗估分鐘（站數與轉乘次數） */
+    async estimateMinutes(from: string, to: string): Promise<number> {
+      return (await planMetroRoute(from, to)).estimated_minutes;
+    },
     async loadLines() {
       if (this.lines.length > 0) return;
       try {

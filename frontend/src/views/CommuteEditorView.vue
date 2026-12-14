@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 
 import AppIcon from "@/components/AppIcon.vue";
 import SegmentedControl from "@/components/SegmentedControl.vue";
 import TopBar from "@/components/TopBar.vue";
+import { computeCustomRouteStats } from "@/composables/useCustomRouteStats";
 import { useCommutesStore } from "@/stores/commutes";
 import { useCustomRoutesStore } from "@/stores/customRoutes";
 import { useFavoritesStore } from "@/stores/favorites";
 import { useHomePrefsStore } from "@/stores/homePrefs";
 import { useMetroStore } from "@/stores/metro";
 import { COMMUTE_ICONS, COMMUTE_PRESETS, type Commute, type CommuteIcon } from "@/utils/commute";
+import { buildIcs, DEFAULT_BUFFER_MINUTES, planLeave } from "@/utils/leave";
 import { parseBusStopKey } from "@/utils/navigation";
 
 const props = defineProps<{ id?: string }>();
@@ -41,7 +43,12 @@ const form = reactive({
   busKey: "",
   days: [1, 2, 3, 4, 5] as number[],
   start: "06:30",
-  end: "10:00"
+  end: "10:00",
+  arriveBy: "",
+  // number 輸入框清空時會是空字串
+  walkMinutes: 5 as number | string,
+  bufferMinutes: DEFAULT_BUFFER_MINUTES as number | string,
+  rideMinutes: "" as number | string
 });
 const error = ref("");
 
@@ -69,7 +76,11 @@ onMounted(() => {
       : "",
     days: [...existing.days],
     start: existing.start,
-    end: existing.end
+    end: existing.end,
+    arriveBy: existing.arriveBy ?? "",
+    walkMinutes: existing.walkMinutes ?? 5,
+    bufferMinutes: existing.bufferMinutes ?? DEFAULT_BUFFER_MINUTES,
+    rideMinutes: existing.rideMinutes ?? ""
   });
 });
 
@@ -98,6 +109,65 @@ const busOptions = computed(() => {
   return options;
 });
 
+// ---------- 出門時間建議
+const estimate = ref<number | null>(null);
+watch(
+  () => [form.mode, form.from, form.to, form.customRouteId, metro.lines.length] as const,
+  async ([mode, from, to, customRouteId]) => {
+    estimate.value = null;
+    if (mode !== "metro") return;
+    let value: number | null = null;
+    if (customRouteId) {
+      const custom = customRoutes.byId(customRouteId);
+      if (custom && metro.lines.length) {
+        value = computeCustomRouteStats(custom.legs, metro.lines).estimatedMinutes;
+      }
+    } else if (from && to && from !== to) {
+      value = await metro.estimateMinutes(from, to).catch(() => null);
+    }
+    // 查詢期間使用者改了起訖就丟掉舊結果
+    if (from === form.from && to === form.to && customRouteId === form.customRouteId) {
+      estimate.value = value;
+    }
+  },
+  { immediate: true }
+);
+
+const optionalMinutes = (value: number | string) =>
+  value === "" ? undefined : Math.min(600, Math.max(0, Math.round(Number(value))));
+
+const timing = computed(() => ({
+  arriveBy: form.arriveBy || undefined,
+  walkMinutes: optionalMinutes(form.walkMinutes),
+  bufferMinutes: optionalMinutes(form.bufferMinutes),
+  rideMinutes: optionalMinutes(form.rideMinutes)
+}));
+
+const draft = computed<Commute>(() => ({
+  id: existing?.id ?? "draft",
+  name: form.name.trim() || "通勤",
+  icon: form.icon,
+  mode: form.mode,
+  days: form.days,
+  start: form.start,
+  end: form.end,
+  createdAt: existing?.createdAt ?? 0,
+  ...timing.value
+}));
+const leave = computed(() => planLeave(draft.value, estimate.value));
+
+function exportCalendar() {
+  if (!leave.value) return;
+  const ics = buildIcs(draft.value, leave.value);
+  if (!ics) return (error.value = "請至少選擇一個星期");
+  const url = URL.createObjectURL(new Blob([ics], { type: "text/calendar" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "movego-commute.ics";
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 function save() {
   error.value = "";
   if (!form.name.trim()) return (error.value = "請輸入名稱");
@@ -110,7 +180,8 @@ function save() {
     // 時段要嘛兩個都填，要嘛都不指定
     start: form.start && form.end ? form.start : "",
     end: form.start && form.end ? form.end : "",
-    createdAt: existing?.createdAt ?? Date.now()
+    createdAt: existing?.createdAt ?? Date.now(),
+    ...timing.value
   };
   if (form.mode === "bus") {
     const option = busOptions.value.find((o) => o.key === form.busKey);
@@ -243,6 +314,58 @@ function save() {
         </div>
       </fieldset>
 
+      <fieldset>
+        <legend>出門時間建議（選填）</legend>
+        <label class="field">
+          希望幾點抵達
+          <input v-model="form.arriveBy" class="input" type="time" />
+        </label>
+        <template v-if="form.arriveBy">
+          <div class="times">
+            <label class="field grow">
+              步行分鐘
+              <input v-model="form.walkMinutes" class="input" type="number" min="0" max="600" />
+            </label>
+            <label class="field grow">
+              緩衝分鐘
+              <input v-model="form.bufferMinutes" class="input" type="number" min="0" max="600" />
+            </label>
+          </div>
+          <label class="field">
+            車程分鐘（含候車）
+            <input
+              v-model="form.rideMinutes"
+              class="input"
+              type="number"
+              min="0"
+              max="600"
+              :placeholder="estimate === null ? '請自行填寫' : `粗估 ${estimate}`"
+            />
+          </label>
+          <p v-if="leave" class="suggestion" role="status">
+            建議 {{ leave.previousDay ? "前一天 " : "" }}<strong>{{ leave.leaveAt }}</strong> 出門
+            <span class="muted">
+              （車程 {{ leave.ride }}＋步行 {{ leave.walk }}＋緩衝 {{ leave.buffer }} 分）
+            </span>
+          </p>
+          <p v-else class="muted">填入車程分鐘後會顯示建議時間。</p>
+          <p class="muted hint">
+            系統粗估只以站數與轉乘次數計算，未含候車與即時狀況；建議改填你實際的通勤時間。
+          </p>
+          <button
+            type="button"
+            class="btn btn-outline btn-block"
+            :disabled="!leave"
+            @click="exportCalendar"
+          >
+            加入行事曆（每週提醒）
+          </button>
+          <p class="muted hint">
+            下載 .ics 檔後用行事曆開啟，關閉 MoveGo 也會由行事曆提醒。修改通勤後需重新加入。
+          </p>
+        </template>
+      </fieldset>
+
       <p v-if="error" class="error" role="alert">{{ error }}</p>
       <button class="btn btn-block" type="submit">儲存通勤</button>
     </form>
@@ -319,6 +442,15 @@ legend {
 .times .input {
   flex: 1;
   min-width: 0;
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.hint {
+  font-size: var(--font-sm);
 }
 
 .error {
