@@ -6,7 +6,16 @@ export const BACKUP_VERSION = 1;
 export const MAX_BACKUP_BYTES = 1_000_000;
 const MAX_ITEMS = 500;
 
-const TYPES: FavoriteType[] = ["metro-station", "bus-route", "stop", "bus-stop", "bike", "parking"];
+const TYPES: FavoriteType[] = [
+  "metro-station",
+  "bus-route",
+  "stop",
+  "bus-stop",
+  "bike",
+  "parking",
+  "rail-od",
+  "rail-station"
+];
 
 export interface BackupData {
   favorites: FavoriteItem[];

@@ -1,6 +1,7 @@
 /** 收藏／最近查詢項目對應的詳細頁，點下去直接看到同一個項目。 */
 import type { BusDirectionKey, FavoriteType } from "../types";
 import type { IconName } from "./icons";
+import { parseRailKey } from "./rail";
 
 export function itemLocation(
   type: FavoriteType,
@@ -17,6 +18,14 @@ export function itemLocation(
   if (type === "bus-stop") {
     const { routeId, direction, stop } = parseBusStopKey(key);
     return { path: "/bus", query: { route: routeId, dir: direction, stop } };
+  }
+  if (type === "rail-od" || type === "rail-station") {
+    const { system, from, to } = parseRailKey(key);
+    const query: Record<string, string> = { sys: system, from };
+    if (to) query.to = to;
+    // 台鐵單站收藏開車站看板
+    else if (system === "tra") query.tab = "board";
+    return { path: "/rail", query };
   }
   if (type === "bike" || type === "parking") {
     const query: Record<string, string> = { tab: type, id: key };
@@ -49,7 +58,9 @@ export const ITEM_ICONS: Record<FavoriteType, IconName> = {
   stop: "nearby",
   "bus-stop": "bus",
   bike: "bike",
-  parking: "parking"
+  parking: "parking",
+  "rail-od": "train",
+  "rail-station": "train"
 };
 
 export const TYPE_LABELS: Record<FavoriteType, string> = {
@@ -58,5 +69,7 @@ export const TYPE_LABELS: Record<FavoriteType, string> = {
   "bus-stop": "公車站牌（指定方向）",
   stop: "站牌",
   bike: "YouBike 站點",
-  parking: "停車場"
+  parking: "停車場",
+  "rail-od": "鐵路區間",
+  "rail-station": "鐵路車站"
 };

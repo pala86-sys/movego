@@ -4,6 +4,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import AppIcon from "@/components/AppIcon.vue";
 import CommuteCard from "@/components/CommuteCard.vue";
 import DataFreshness from "@/components/DataFreshness.vue";
+import HomeAlerts from "@/components/HomeAlerts.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
 import StateBlock from "@/components/StateBlock.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
@@ -36,6 +37,7 @@ const visibleCards = computed(() => {
   const available: Record<HomeCardId, boolean> = {
     shortcuts: true,
     commute: true,
+    alerts: true,
     arrivals: flags.bus,
     nearby: flags.nearby,
     favorites: flags.favorites,
@@ -62,7 +64,9 @@ const shortcuts = computed(() => {
       label: "停車場",
       icon: "parking",
       on: flags.nearby && flags.nearbyParking
-    }
+    },
+    rail: { to: "/rail", label: "台鐵高鐵", icon: "train", on: true },
+    alerts: { to: "/alerts", label: "交通公告", icon: "alert", on: true }
   };
   return prefs.shortcuts.map((id) => all[id]).filter((item) => item.on);
 });
@@ -152,6 +156,11 @@ watch(favoriteStop, loadFavoriteStop);
               </router-link>
             </template>
           </div>
+        </section>
+
+        <section v-else-if="id === 'alerts'">
+          <h2 class="section-title">交通公告</h2>
+          <HomeAlerts />
         </section>
 
         <section v-else-if="id === 'arrivals'">

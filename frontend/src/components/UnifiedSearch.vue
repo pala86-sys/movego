@@ -4,6 +4,7 @@ import { computed, onMounted, ref } from "vue";
 import { useRouter, type RouteLocationRaw } from "vue-router";
 
 import { searchBusRoutes } from "@/api/bus";
+import { fetchRailStations } from "@/api/rail";
 import { searchStops } from "@/api/stop";
 import AppIcon from "@/components/AppIcon.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
@@ -21,6 +22,7 @@ import type { BusRouteSummary, FavoriteType } from "@/types";
 import { debounce } from "@/utils/debounce";
 import type { IconName } from "@/utils/icons";
 import { ITEM_ICONS, itemLocation, TYPE_LABELS } from "@/utils/navigation";
+import { RAIL_LABELS, railKey, type RailStation, type RailSystem } from "@/utils/rail";
 import { matches, searchStations } from "@/utils/search";
 
 interface Hit {
@@ -49,6 +51,19 @@ const loading = ref(false);
 const failed = ref(false);
 const routes = ref<BusRouteSummary[]>([]);
 const stops = ref<string[]>([]);
+const railStations = ref<{ system: RailSystem; station: RailStation }[]>([]);
+let railRequested = false;
+
+/** 第一次輸入時才抓鐵路車站清單；未啟用或失敗就只是沒有這一組結果。 */
+async function loadRail() {
+  if (railRequested) return;
+  railRequested = true;
+  const systems: RailSystem[] = ["tra", "thsr"];
+  const results = await Promise.allSettled(systems.map(fetchRailStations));
+  railStations.value = results.flatMap((r, i) =>
+    r.status === "fulfilled" ? r.value.map((station) => ({ system: systems[i], station })) : []
+  );
+}
 
 let abort: AbortController | null = null;
 const remote = debounce(async (value: string) => {
@@ -78,6 +93,7 @@ function onInput() {
   failed.value = false;
   loading.value = !!keyword.value.trim() && settings.flags.bus;
   remote(keyword.value);
+  if (keyword.value.trim()) loadRail();
 }
 
 const groups = computed(() => {
@@ -138,6 +154,24 @@ const groups = computed(() => {
         to: { path: "/metro/station/" + encodeURIComponent(s.name) },
         recent: { type: "metro-station" as const, key: s.name, label: s.name }
       }))
+    },
+    {
+      title: "台鐵・高鐵車站",
+      hits: railStations.value
+        .filter((r) => matches(r.station.name, word))
+        .slice(0, 8)
+        .map(({ system, station }) => ({
+          id: system + station.id,
+          label: station.name,
+          note: RAIL_LABELS[system],
+          icon: "train" as const,
+          to: itemLocation("rail-station", railKey(system, station.id)),
+          recent: {
+            type: "rail-station" as const,
+            key: railKey(system, station.id),
+            label: `${RAIL_LABELS[system]} ${station.name}站`
+          }
+        }))
     },
     {
       title: "公車路線",

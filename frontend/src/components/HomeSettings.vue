@@ -22,7 +22,9 @@ const SHORTCUT_LABELS = {
   bus: "公車",
   nearby: "附近站牌",
   bike: "YouBike",
-  parking: "停車場"
+  parking: "停車場",
+  rail: "台鐵高鐵",
+  alerts: "交通公告"
 };
 
 const value = (event: Event) => (event.target as HTMLSelectElement).value;

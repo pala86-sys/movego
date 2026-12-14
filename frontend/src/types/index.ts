@@ -134,7 +134,15 @@ export interface FeatureFlags {
   nearbyYoubike: boolean;
 }
 
-export type FavoriteType = "metro-station" | "bus-route" | "stop" | "bus-stop" | "bike" | "parking";
+export type FavoriteType =
+  | "metro-station"
+  | "bus-route"
+  | "stop"
+  | "bus-stop"
+  | "bike"
+  | "parking"
+  | "rail-od"
+  | "rail-station";
 
 export type BusDirectionKey = "outbound" | "inbound";
 

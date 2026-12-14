@@ -11,6 +11,7 @@ import TopBar from "@/components/TopBar.vue";
 import { useFreshness } from "@/composables/useFreshness";
 import { useMetroStore } from "@/stores/metro";
 import { displayStatus } from "@/utils/freshness";
+import { METRO_TRANSFERS, RAIL_LABELS } from "@/utils/rail";
 
 const props = defineProps<{ name: string }>();
 const metroStore = useMetroStore();
@@ -58,6 +59,18 @@ watch(() => props.name, load);
 
     <FirstLastTrains :station="name" />
 
+    <div v-if="METRO_TRANSFERS[name]" class="card transfer">
+      <span>本站可轉乘</span>
+      <router-link
+        v-for="system in METRO_TRANSFERS[name]"
+        :key="system"
+        class="btn btn-outline"
+        :to="{ path: '/rail', query: { sys: system } }"
+      >
+        {{ RAIL_LABELS[system] }}時刻
+      </router-link>
+    </div>
+
     <div class="actions">
       <router-link class="btn btn-outline" :to="{ path: '/metro', query: { from: name } }">
         從這裡出發
@@ -71,6 +84,14 @@ watch(() => props.name, load);
 </template>
 
 <style scoped>
+.transfer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
 .actions {
   display: grid;
   grid-template-columns: 1fr 1fr;

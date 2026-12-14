@@ -30,6 +30,8 @@ const router = createRouter({
       component: () => import("@/views/MetroStationBoardView.vue"),
       props: true
     },
+    { path: "/rail", name: "rail", component: () => import("@/views/RailView.vue") },
+    { path: "/alerts", name: "alerts", component: () => import("@/views/AlertsView.vue") },
     {
       path: "/commute/new",
       name: "commute-new",

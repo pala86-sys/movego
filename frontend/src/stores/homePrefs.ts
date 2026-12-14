@@ -8,6 +8,7 @@ const STORAGE_KEY = "movego:home";
 export const HOME_CARDS = [
   { id: "shortcuts", label: "交通工具快捷入口" },
   { id: "commute", label: "我的通勤" },
+  { id: "alerts", label: "交通公告" },
   { id: "arrivals", label: "收藏站牌到站" },
   { id: "nearby", label: "附近交通" },
   { id: "favorites", label: "常用收藏" },
@@ -23,7 +24,15 @@ export const START_PAGES = [
   { value: "/favorites", label: "收藏" }
 ];
 
-export const SHORTCUT_IDS = ["metro", "bus", "nearby", "bike", "parking"] as const;
+export const SHORTCUT_IDS = [
+  "metro",
+  "bus",
+  "nearby",
+  "bike",
+  "parking",
+  "rail",
+  "alerts"
+] as const;
 export type ShortcutId = (typeof SHORTCUT_IDS)[number];
 
 interface Prefs {

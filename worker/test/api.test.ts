@@ -337,3 +337,127 @@ describe("首末班車", () => {
     expect(await res.json()).toMatchObject({ errorCode: "FEATURE_DISABLED" });
   });
 });
+
+describe("台鐵、高鐵與公告", () => {
+  beforeEach(() => {
+    clearMemoryCache();
+    resetCooldown();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  const name = (zh: string) => ({ Zh_tw: zh });
+  const stations = {
+    Stations: [
+      { StationID: "1000", StationName: name("臺北") },
+      { StationID: "1020", StationName: name("板橋") },
+    ],
+  };
+  const stop = (id: string, arrival: string, departure: string) => ({
+    StationID: id,
+    StationName: name(id),
+    ArrivalTime: arrival,
+    DepartureTime: departure,
+  });
+  const train = (no: string, from: string, to: string) => ({
+    TrainInfo: { TrainNo: no, TrainTypeName: name("區間"), EndingStationName: name("鶯歌") },
+    StopTimes: [stop("1000", from, from), stop("1020", to, to)],
+  });
+
+  function stubRail() {
+    return stubTdx((url) => {
+      if (url.pathname.endsWith("/Station")) return Response.json(stations);
+      if (url.pathname.includes("/OD/")) {
+        return Response.json({
+          TrainTimetables: [train("2", "23:50", "00:10"), train("1", "09:00", "09:12")],
+        });
+      }
+      if (url.pathname.endsWith("/TrainLiveBoard")) {
+        return Response.json({
+          TrainLiveBoards: [
+            { TrainNo: "1", DelayTime: 4, UpdateTime: "2026-12-14T09:59:00+08:00" },
+            { TrainNo: "2", DelayTime: 9, UpdateTime: "2026-12-14T08:00:00+08:00" },
+          ],
+        });
+      }
+      return new Response("", { status: 404 });
+    });
+  }
+
+  const timetable = (date: string, extra = "from=1000&to=1020") =>
+    `/api/rail/tra/timetable?${extra}&date=${date}`;
+
+  it("時刻依出發排序、跨日計算正確，當日才附誤點且忽略過舊回報", async () => {
+    stubRail();
+    const res = await get(timetable("2026-12-14"));
+    const body = (await res.json()) as { delay_available: boolean; trains: unknown[] };
+    expect(body.delay_available).toBe(true);
+    expect(body.trains).toMatchObject([
+      { train_no: "1", minutes: 12, next_day: false, delay_minutes: 4 },
+      { train_no: "2", minutes: 20, next_day: true, delay_minutes: null },
+    ]);
+  });
+
+  it("未來日期只回表定時刻，不查即時誤點", async () => {
+    const spy = stubRail();
+    const body = (await (await get(timetable("2026-12-20"))).json()) as Record<string, unknown>;
+    expect(body.delay_available).toBe(false);
+    expect(spy.mock.calls.some(([u]) => String(u).includes("TrainLiveBoard"))).toBe(false);
+  });
+
+  it("過去或太遠的日期、相同起訖與不存在的車站都擋下", async () => {
+    stubRail();
+    expect((await get(timetable("2026-12-13"))).status).toBe(422);
+    expect((await get(timetable("2027-03-01"))).status).toBe(422);
+    expect((await get(timetable("2026-12-14", "from=1000&to=1000"))).status).toBe(422);
+    expect((await get(timetable("2026-12-14", "from=1000&to=9999"))).status).toBe(404);
+  });
+
+  it("未啟用 TDX 或關閉功能時回 FEATURE_DISABLED", async () => {
+    for (const e of [env({ USE_TDX: "false" }), env({ RAIL_ENABLED: "false" })]) {
+      expect((await get("/api/rail/tra/stations", e)).status).toBe(503);
+    }
+    expect((await get("/api/alerts", env({ ALERTS_ENABLED: "false" }))).status).toBe(503);
+  });
+
+  it("公告略過正常營運與已結束的項目，部分來源失敗仍回其他來源", async () => {
+    stubTdx((url) => {
+      if (url.pathname.includes("/Bus/Alert/City/Taipei")) {
+        return Response.json([
+          {
+            AlertID: "1",
+            Title: "改道",
+            Status: 2,
+            Description: "<b>道路施工</b>",
+            EndTime: "2026-12-20T00:00:00+08:00",
+            AlertURL: "javascript:alert(1)",
+            Scope: { Routes: [{ RouteName: name("307") }] },
+          },
+          { AlertID: "2", Title: "過期", Status: 2, EndTime: "2026-12-01T00:00:00+08:00" },
+          { AlertID: "3", Title: "正常營運", Status: 1 },
+        ]);
+      }
+      return new Response("", { status: 500 });
+    });
+    const body = (await (await get("/api/alerts?types=bus")).json()) as {
+      alerts: unknown[];
+      unavailable: string[];
+    };
+    expect(body.alerts).toMatchObject([
+      { title: "改道", description: "道路施工", affected: ["307"], url: "https://pto.gov.taipei" },
+    ]);
+    expect(body.alerts).toHaveLength(1);
+    expect(body.unavailable).toEqual(["新北市公車"]);
+  });
+
+  it("高鐵 Status 空字串視為正常", async () => {
+    stubTdx(() => Response.json([{ Title: "全線營運正常", Status: "" }]));
+    const body = (await (await get("/api/alerts?types=thsr")).json()) as { alerts: unknown[] };
+    expect(body.alerts).toEqual([]);
+  });
+});
+

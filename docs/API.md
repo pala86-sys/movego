@@ -64,3 +64,18 @@
 | 500 | `INTERNAL` | 未預期錯誤 |
 
 公車路線詳情與站牌到站在 TDX 失敗時仍回 200 與靜態清單，`X-Data-Freshness: UNAVAILABLE`。
+
+## 台鐵、高鐵與公告（Phase 4）
+
+需要 `USE_TDX=true`；否則回 503 `FEATURE_DISABLED`。`RAIL_ENABLED`、`ALERTS_ENABLED` 設為 `"false"` 可單獨關閉。
+
+| 端點 | 參數 | 快取 |
+|---|---|---|
+| `/api/rail/{tra\|thsr}/stations` | — | 24 小時 |
+| `/api/rail/{tra\|thsr}/timetable` | `from`、`to`（站代碼）、`date`（今天起 30 天內） | 6 小時；台鐵當日誤點 60 秒 |
+| `/api/rail/{tra\|thsr}/train` | `no`、`date` | 6 小時 |
+| `/api/rail/tra/board` | `station` | 60 秒 |
+| `/api/alerts` | `types`（可省略；`metro,bus,tra,thsr`） | 每個來源 15 分鐘 |
+
+- `delay_minutes` 為 `null` 代表沒有即時回報，不代表準點。
+- `/api/alerts` 回 `{alerts, unavailable}`；`unavailable` 是查詢失敗的來源。
