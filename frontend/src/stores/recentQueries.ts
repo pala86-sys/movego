@@ -9,7 +9,11 @@ const MAX_ITEMS = 10;
 
 export const useRecentQueriesStore = defineStore("recentQueries", {
   state: () => ({
-    items: loadFromStorage<RecentQuery[]>(STORAGE_KEY, [])
+    items: loadFromStorage<RecentQuery[]>(
+      STORAGE_KEY,
+      [],
+      (i) => typeof i.type === "string" && typeof i.key === "string"
+    )
   }),
   actions: {
     add(type: FavoriteType, key: string, label: string, fromKey?: string) {

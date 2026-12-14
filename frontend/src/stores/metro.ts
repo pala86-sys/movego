@@ -14,10 +14,12 @@ import type {
   MetroRoutePlan,
   MetroStationSearchItem
 } from "@/types";
+import type { DataMeta } from "@/utils/freshness";
 
 // 搜尋輸入會連續觸發，只保留最後一次請求：新的一次進來就取消還沒回來的舊請求。
 let stationSearchAbort: AbortController | null = null;
 let suggestAbort: AbortController | null = null;
+let boardSeq = 0;
 
 interface MetroState {
   lines: MetroLine[];
@@ -28,6 +30,7 @@ interface MetroState {
   liveboard: MetroLiveboardEntry[];
   liveboardLoading: boolean;
   liveboardError: string | null;
+  liveboardMeta: DataMeta | null;
 }
 
 export const useMetroStore = defineStore("metro", {
@@ -39,7 +42,8 @@ export const useMetroStore = defineStore("metro", {
     error: null,
     liveboard: [],
     liveboardLoading: false,
-    liveboardError: null
+    liveboardError: null,
+    liveboardMeta: null
   }),
   actions: {
     async loadLines() {
@@ -94,15 +98,25 @@ export const useMetroStore = defineStore("metro", {
       this.error = null;
     },
     async loadLiveboard(station: string) {
-      this.liveboardLoading = true;
-      this.liveboardError = null;
       this.liveboard = [];
+      this.liveboardMeta = null;
+      this.liveboardLoading = true;
+      await this.refreshLiveboard(station);
+    },
+    /** 更新看板但不清空畫面；已有資料時，失敗只由資料狀態標示過期。 */
+    async refreshLiveboard(station: string) {
+      const seq = ++boardSeq;
       try {
-        this.liveboard = await fetchMetroLiveboard(station);
+        const { data, meta } = await fetchMetroLiveboard(station);
+        if (seq !== boardSeq) return;
+        this.liveboard = data;
+        this.liveboardMeta = meta;
+        this.liveboardError = null;
       } catch (err) {
+        if (seq !== boardSeq || this.liveboardMeta) return;
         this.liveboardError = err instanceof ApiError ? err.message : "目前無法取得即時資料";
       } finally {
-        this.liveboardLoading = false;
+        if (seq === boardSeq) this.liveboardLoading = false;
       }
     }
   }

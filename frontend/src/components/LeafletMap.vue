@@ -30,7 +30,10 @@ function renderMarkers() {
     const marker = L.marker([stop.lat, stop.lng], {
       icon: stop.type === "metro" ? metroIcon() : busIcon()
     });
-    marker.bindPopup(stop.name);
+    // 用 textContent 放站名，避免上游文字被當成 HTML
+    const label = document.createElement("span");
+    label.textContent = stop.name;
+    marker.bindPopup(label);
     marker.on("click", () => emit("select", stop.id));
     marker.addTo(map as L.Map);
     return marker;

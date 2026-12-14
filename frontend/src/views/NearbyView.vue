@@ -2,8 +2,10 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 
+import DataFreshness from "@/components/DataFreshness.vue";
 import LeafletMap from "@/components/LeafletMap.vue";
 import TopBar from "@/components/TopBar.vue";
+import { useFreshness } from "@/composables/useFreshness";
 import { useGeolocation } from "@/composables/useGeolocation";
 import { useBikeStore } from "@/stores/bike";
 import { useParkingStore } from "@/stores/parking";
@@ -17,6 +19,9 @@ const parkingStore = useParkingStore();
 const bikeStore = useBikeStore();
 const settings = useSettingsStore();
 const router = useRouter();
+const stopFreshness = useFreshness(() => stopStore.nearbyMeta);
+const parkingFreshness = useFreshness(() => parkingStore.meta);
+const bikeFreshness = useFreshness(() => bikeStore.meta);
 const { coords, status, request } = useGeolocation();
 // 附近停車場／YouBike 各自用獨立的一份定位狀態，避免跟附近站牌共用同一個 coords watch，
 // 導致按其中一顆按鈕時意外把其他區塊的 TDX 額度也一起打掉。
@@ -169,6 +174,7 @@ function spacesClass(availableSpaces: number | null): string {
     <div class="section-title">
       附近站牌清單{{ isRealData ? "" : stopStore.lastNearbyFetchAt ? "（模擬資料）" : "" }}
     </div>
+    <DataFreshness :meta="stopStore.nearbyMeta" :freshness="stopFreshness" />
     <div v-if="stopStore.error" class="error-hint">{{ stopStore.error }}</div>
     <div v-else class="card">
       <div v-if="stopStore.lastNearbyFetchAt === null" class="empty-hint">
@@ -216,6 +222,7 @@ function spacesClass(availableSpaces: number | null): string {
         為了不超過即時資料查詢限制，更新頻率限制在 60 秒一次
       </div>
 
+      <DataFreshness :meta="parkingStore.meta" :freshness="parkingFreshness" />
       <div v-if="parkingStore.error" class="error-hint">{{ parkingStore.error }}</div>
       <div v-else class="card">
         <div v-if="parkingStore.lastFetchAt === null" class="empty-hint">
@@ -264,6 +271,7 @@ function spacesClass(availableSpaces: number | null): string {
         為了不超過即時資料查詢限制，更新頻率限制在 60 秒一次
       </div>
 
+      <DataFreshness :meta="bikeStore.meta" :freshness="bikeFreshness" />
       <div v-if="bikeStore.error" class="error-hint">{{ bikeStore.error }}</div>
       <div v-else class="card">
         <div v-if="bikeStore.lastFetchAt === null" class="empty-hint">

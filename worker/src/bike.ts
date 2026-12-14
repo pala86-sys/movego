@@ -1,7 +1,8 @@
 /** YouBike：附近站點基本資料 + 即時可借/可還（僅 TDX 啟用時提供，沒有模擬資料備援）。 */
-import { cached } from "./cache";
+import { cachedEntry, type CacheEntry } from "./cache";
 import { tdxEnabled, type Env } from "./env";
-import { haversineMeters } from "./geo";
+import { haversineMeters, roundCoord } from "./geo";
+import { metaFromEntries } from "./meta";
 import { asArray, CITIES, tdxGet, zhText, type Json } from "./tdx";
 
 // TDX Bike Availability 的 ServiceStatus：0=停止營運, 1=正常, 2=暫停營運
@@ -28,7 +29,7 @@ export function statusFromAvailability(entry: Json | null | undefined): BikeAvai
   };
 }
 
-async function fetchNearbyBikeStationsTdx(env: Env, lat: number, lng: number, radiusM = 500) {
+async function fetchStationsTdx(env: Env, lat: number, lng: number, radiusM = 500) {
   const stationsByUid = new Map<
     string,
     { id: string; name: string; address: string; lat: number; lng: number; capacity: number | null }
@@ -52,12 +53,21 @@ async function fetchNearbyBikeStationsTdx(env: Env, lat: number, lng: number, ra
       });
     }
   }
-  if (!stationsByUid.size) return [];
+  return [...stationsByUid.values()];
+}
+
+async function fetchNearbyBikeStationsTdx(env: Env, lat: number, lng: number) {
+  const [cellLat, cellLng] = [roundCoord(lat), roundCoord(lng)];
+  const stationEntry = await cachedEntry(env, `nearby:bike:${cellLat},${cellLng}`, 600, () =>
+    fetchStationsTdx(env, cellLat, cellLng),
+  );
+  const entries: CacheEntry<Json[]>[] = [];
+  if (!stationEntry.value.length) return { stations: [], entries };
 
   // 整個城市的即時車況很大且每個使用者都一樣，快取 60 秒共用，大幅節省 TDX 免費額度
   const availabilityByUid = new Map<string, Json>();
   for (const city of CITIES) {
-    const items = await cached(env, `bike:availability:${city}`, 60, async () => {
+    const entry = await cachedEntry(env, `bike:availability:${city}`, 60, async () => {
       const compact: Json[] = [];
       for (const item of asArray(await tdxGet(env, `/v2/Bike/Availability/City/${city}`))) {
         if (!item.StationUID) continue;
@@ -71,20 +81,22 @@ async function fetchNearbyBikeStationsTdx(env: Env, lat: number, lng: number, ra
       }
       return compact;
     });
-    for (const item of items) availabilityByUid.set(item.StationUID, item);
+    entries.push(entry);
+    for (const item of entry.value) availabilityByUid.set(item.StationUID, item);
   }
 
-  return [...stationsByUid.values()].map((station) => ({
+  const stations = stationEntry.value.map((station) => ({
     ...station,
     ...statusFromAvailability(availabilityByUid.get(station.id)),
   }));
+  return { stations, entries };
 }
 
 /** 附近 YouBike 站點（依距離排序）；TDX 未啟用時回傳 null。 */
 export async function getNearbyBikeStations(env: Env, lat: number, lng: number) {
   if (!tdxEnabled(env)) return null;
-  const stations = await fetchNearbyBikeStationsTdx(env, lat, lng);
-  return stations
+  const { stations, entries } = await fetchNearbyBikeStationsTdx(env, lat, lng);
+  const data = stations
     .map((s) => ({
       id: s.id,
       name: s.name,
@@ -101,4 +113,5 @@ export async function getNearbyBikeStations(env: Env, lat: number, lng: number) 
     }))
     .sort((a, b) => a.distance_meters - b.distance_meters)
     .slice(0, 30);
+  return { data, meta: metaFromEntries(entries) };
 }

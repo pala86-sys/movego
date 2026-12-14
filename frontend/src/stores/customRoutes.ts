@@ -12,7 +12,11 @@ function makeId(): string {
 
 export const useCustomRoutesStore = defineStore("customRoutes", {
   state: () => ({
-    items: loadFromStorage<CustomRoute[]>(STORAGE_KEY, [])
+    items: loadFromStorage<CustomRoute[]>(
+      STORAGE_KEY,
+      [],
+      (i) => typeof i.id === "string" && Array.isArray(i.legs)
+    )
   }),
   getters: {
     byId: (state) => (id: string) => state.items.find((r) => r.id === id) ?? null

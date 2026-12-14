@@ -10,7 +10,8 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write src/",
-    "format:check": "prettier --check src/"
+    "format:check": "prettier --check src/",
+    "test": "node ../worker/node_modules/vitest/vitest.mjs run"
   },
   "dependencies": {
     "leaflet": "^1.9.4",

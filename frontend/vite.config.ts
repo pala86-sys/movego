@@ -33,14 +33,19 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {
-            // NetworkFirst：連得上就一定拿新資料；離線時才退回快取。
-            // 到站時間會過期，maxAge 壓到 5 分鐘，避免離線重開時顯示幾小時前的「約 X 分鐘」。
-            urlPattern: /\/api\/.*/,
+            // 只快取靜態性質的 API（捷運路網、路線搜尋）供離線使用。
+            // 到站、車位等即時資料一律走網路，避免舊倒數被當成即時資訊。
+            urlPattern: ({ url }) =>
+              url.pathname === "/api/metro/lines" ||
+              url.pathname === "/api/metro/route" ||
+              url.pathname === "/api/metro/stations/search" ||
+              url.pathname === "/api/bus/search" ||
+              url.pathname === "/api/stop/search",
             handler: "NetworkFirst",
             options: {
-              cacheName: "movego-api-cache",
+              cacheName: "movego-static-api-v2",
               networkTimeoutSeconds: 4,
-              expiration: { maxEntries: 100, maxAgeSeconds: 60 * 5 }
+              expiration: { maxEntries: 100, maxAgeSeconds: 60 * 60 * 24 * 7 }
             }
           },
           {

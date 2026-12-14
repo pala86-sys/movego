@@ -4,6 +4,7 @@ import { defineStore } from "pinia";
 import { fetchNearbyParkingLots } from "@/api/parking";
 import { ApiError } from "@/api/client";
 import type { ParkingLot } from "@/types";
+import type { DataMeta } from "@/utils/freshness";
 
 // 停車場查詢背後是獨立的一組 TDX 呼叫（基本資料+剩餘車位，共 2 次），
 // 跟附近站牌各自節流、互不影響，但一樣要保護額度，所以自己也有 60 秒冷卻。
@@ -14,6 +15,7 @@ interface ParkingState {
   loading: boolean;
   error: string | null;
   lastFetchAt: number | null;
+  meta: DataMeta | null;
 }
 
 export const useParkingStore = defineStore("parking", {
@@ -21,7 +23,8 @@ export const useParkingStore = defineStore("parking", {
     lots: [],
     loading: false,
     error: null,
-    lastFetchAt: null
+    lastFetchAt: null,
+    meta: null
   }),
   actions: {
     async loadNearby(lat: number, lng: number) {
@@ -34,7 +37,9 @@ export const useParkingStore = defineStore("parking", {
       this.loading = true;
       this.error = null;
       try {
-        this.lots = await fetchNearbyParkingLots(lat, lng);
+        const { data, meta } = await fetchNearbyParkingLots(lat, lng);
+        this.lots = data;
+        this.meta = meta;
       } catch (err) {
         this.error = err instanceof ApiError ? err.message : "目前無法取得即時資料";
       } finally {

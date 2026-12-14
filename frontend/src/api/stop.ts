@@ -1,4 +1,4 @@
-import { apiGet } from "@/api/client";
+import { apiGet, apiGetWithMeta } from "@/api/client";
 import type { NearbyStop, StopSearchResult } from "@/types";
 
 export function searchStops(keyword: string, signal?: AbortSignal): Promise<StopSearchResult[]> {
@@ -7,7 +7,11 @@ export function searchStops(keyword: string, signal?: AbortSignal): Promise<Stop
   });
 }
 
-export function fetchNearbyStops(lat?: number, lng?: number): Promise<NearbyStop[]> {
+export function fetchNearbyStops(lat?: number, lng?: number) {
   const query = lat != null && lng != null ? `?lat=${lat}&lng=${lng}` : "";
-  return apiGet<NearbyStop[]>(`/stop/nearby${query}`);
+  return apiGetWithMeta<NearbyStop[]>(`/stop/nearby${query}`);
+}
+
+export function fetchStopArrivals(name: string) {
+  return apiGetWithMeta<StopSearchResult>(`/stop/arrivals?name=${encodeURIComponent(name)}`);
 }

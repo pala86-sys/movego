@@ -1,7 +1,9 @@
 # 大台北即時交通查詢 PWA
 
 手機優先的大台北捷運／公車／站牌查詢工具，可安裝成 PWA（加入 Android／iPhone 主畫面）。
-整個專案跑在 Cloudflare 上（Worker + D1 + KV + 靜態資源）。即時到站資料由 TDX 提供（`USE_TDX=true` 時生效）；未設定金鑰時自動退回內建模擬資料。
+整個專案跑在 Cloudflare 上（Worker + D1 + KV + 靜態資源）。即時到站資料由 TDX 提供（`USE_TDX=true` 時生效）；`USE_TDX=false`（開發／展示）時使用內建模擬資料，畫面會標示「示範資料」。
+
+改版文件：[稽核](docs/AUDIT.md)、[路線圖](docs/ROADMAP.md)、[API](docs/API.md)、[更新紀錄](docs/CHANGELOG.md)、[測試](docs/TEST_REPORT.md)、[設計系統](docs/DESIGN_SYSTEM.md)。
 
 ## 專案資料夾架構
 
@@ -73,7 +75,7 @@ MoveGo/
 - 捷運：輸入起訖站，顯示搭乘路線、轉乘站、經過站數、預估時間
 - 公車：路線號碼搜尋、去程／返程／沿途站牌
 - 站牌搜尋：顯示該站牌所有經過路線
-- 到站狀態：模擬「進站中」「約 X 分鐘」「尚未發車」，並標示「模擬資料」
+- 到站狀態：TDX 即時資料，標示更新時間與資料狀態；`USE_TDX=false` 時為標示清楚的模擬值
 - 附近停車場：路外停車場即時剩餘車位（需 TDX）
 - 附近 YouBike：站點即時可借／可還，一般車與電輔車分開顯示（需 TDX）
 - 收藏：捷運站／公車路線／站牌，儲存於 localStorage
@@ -146,15 +148,17 @@ npm run preview -- --host
 ```bash
 cd worker
 npm test
+cd ../frontend
+npm test      # 借用 worker 的 vitest，需先在 worker/ 執行過 npm install
 ```
 
-測試只涵蓋純邏輯（捷運 Dijkstra 路線規劃、TDX 回傳資料轉換、YouBike／停車場狀態），不會連資料庫或打 TDX。
+測試涵蓋路線規劃、資料轉換、快取期限、參數驗證、限流與資料狀態；上游以假資料取代，不會連資料庫或打 TDX。
 
 ## TDX 即時資料串接
 
 專案已串接 TDX 公車、捷運、停車場與 YouBike API（`USE_TDX=true` 時生效），細節：
 
-- **公車路線／站牌是一次性批次同步進 D1**，不是每次搜尋都即時打 TDX：執行 `npm run sync:bus`（在 `worker/` 內）用 4 次 TDX 呼叫（台北市＋新北市，路線清單＋去回程站牌各 2 次）下載全部路線（近千條）並產生 SQL，再用 `npm run db:sync:bus` 匯入。之後搜尋、瀏覽路線一律讀 D1、完全不消耗 TDX 額度。只有**查看路線詳情時的到站狀態**才會即時打 TDX（1 次，含去回程），而且有 60 秒快取。D1 沒有資料時自動退回內建 5 條示範路線。
+- **公車路線／站牌是一次性批次同步進 D1**，不是每次搜尋都即時打 TDX：執行 `npm run sync:bus`（在 `worker/` 內）用 4 次 TDX 呼叫（台北市＋新北市，路線清單＋去回程站牌各 2 次）下載全部路線（近千條）並產生 SQL，再用 `npm run db:sync:bus` 匯入。之後搜尋、瀏覽路線一律讀 D1、完全不消耗 TDX 額度。只有**查看路線詳情時的到站狀態**才會即時打 TDX（1 次，含去回程），而且有 60 秒快取。TDX 啟用但 D1 沒有資料時回傳「公車路線資料尚未就緒」；只有 `USE_TDX=false` 才使用內建 5 條示範路線。
 - 捷運：路線與站點資料（含環狀線）快取 6 小時，`/api/metro/liveboard` 即時到站看板快取 60 秒。TRTC／NTMC 任一系統失敗時，只要另一個成功仍會回傳結果。
 - 附近站牌／停車場／YouBike：座標查詢無法預先同步，維持即時呼叫 TDX；整個城市的即時車況／車位會快取 60 秒共用，以節省免費額度（約每分鐘 5 次）。
 - 站牌搜尋視「台／臺」為同一字（TDX 站名用「臺」）。
@@ -199,11 +203,15 @@ TDX_CLIENT_ID=... TDX_CLIENT_SECRET=... npm run sync:bus
 npm run db:sync:bus
 ```
 
-> 步驟 3 之前，公車功能會先使用內建的 5 條示範路線；`db:sync:bus` 匯入後自動切換成真實路線，不需重新部署。
+> 步驟 3 之前，公車功能會顯示「公車路線資料尚未就緒」；`db:sync:bus` 匯入後自動切換成真實路線，不需重新部署。
 > 若不想串接 TDX，把 [worker/wrangler.jsonc](worker/wrangler.jsonc) 的 `USE_TDX` 改成 `"false"` 即可，全部使用模擬資料。
 > 若 `wrangler deploy` 沒有自動建立 D1/KV（舊版 wrangler），請自行 `wrangler d1 create movego` / `wrangler kv namespace create CACHE`，把回傳的 id 填進 wrangler.jsonc。
+
+### 回滾
+
+`cd worker && npx wrangler rollback` 可退回上一版 Worker 與靜態檔。本版沒有資料庫結構變更。
 
 ## 尚未包含（刻意留給後續版本）
 
 - 帳號系統與跨裝置收藏同步
-- 站牌搜尋（首頁／附近頁）的到站狀態仍是模擬值（逐一查 TDX 會爆額度），路線與站牌本身是真實資料
+- 站牌搜尋清單不查到站（避免超過 TDX 額度）；進入站牌詳情才查該站即時到站

@@ -3,11 +3,15 @@
  * 本機開發時走 Vite proxy（相對路徑 /api）；正式部署時（Cloudflare Worker）API 與前端同網域，維持相對路徑即可；若後端是不同網域的獨立服務，
  * 需在建置時透過 VITE_API_BASE_URL 指定完整後端網址（例如 https://api.example.com/api）。
  */
+import { parseMeta, type DataMeta } from "@/utils/freshness";
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api";
+const TIMEOUT_MS = 12_000;
+const RETRY_DELAY_MS = 800;
+const UNAVAILABLE = "目前無法取得即時資料";
 
 export class ApiError extends Error {
-  /** HTTP 狀態碼；網路或解析失敗時為 0。 */
+  /** HTTP 狀態碼；網路、逾時或解析失敗時為 0。 */
   readonly status: number;
 
   constructor(message: string, status = 0) {
@@ -33,27 +37,86 @@ interface RequestOptions {
   signal?: AbortSignal;
 }
 
-async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  let response: Response;
+export interface ApiResult<T> {
+  data: T;
+  meta: DataMeta | null;
+}
+
+async function fetchOnce(path: string, signal?: AbortSignal): Promise<Response> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, TIMEOUT_MS);
+  const cancel = () => controller.abort();
+  signal?.addEventListener("abort", cancel);
   try {
-    response = await fetch(`${BASE_URL}${path}`, { signal: options.signal });
+    if (signal?.aborted) throw new RequestAbortedError();
+    return await fetch(`${BASE_URL}${path}`, { signal: controller.signal });
   } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") {
-      throw new RequestAbortedError();
-    }
-    throw new ApiError("目前無法取得即時資料");
-  }
-
-  if (!response.ok) {
-    const message = response.status === 404 ? "查無符合的資料" : "目前無法取得即時資料";
-    throw new ApiError(message, response.status);
-  }
-
-  try {
-    return (await response.json()) as T;
-  } catch {
-    throw new ApiError("目前無法取得即時資料");
+    if (signal?.aborted) throw new RequestAbortedError();
+    if (timedOut) throw new ApiError("連線逾時，請稍後再試");
+    if (err instanceof ApiError) throw err;
+    throw new ApiError(navigator.onLine ? UNAVAILABLE : "目前處於離線狀態");
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", cancel);
   }
 }
 
-export const apiGet = request;
+async function errorFrom(response: Response): Promise<ApiError> {
+  let detail = "";
+  try {
+    detail = ((await response.json()) as { detail?: string }).detail ?? "";
+  } catch {
+    // 非 JSON 錯誤頁
+  }
+  // 後端的 404／422／503 訊息是給使用者看的中文；其他狀態一律用通用訊息
+  const show = [404, 422, 503].includes(response.status) && detail;
+  return new ApiError(show ? detail : UNAVAILABLE, response.status);
+}
+
+async function send<T>(path: string, signal?: AbortSignal): Promise<ApiResult<T>> {
+  let response: Response;
+  try {
+    response = await fetchOnce(path, signal);
+    // 閘道暫時性錯誤只重試一次；503／429 代表上游忙碌，重試只會更糟
+    if (response.status === 502 || response.status === 504) throw new ApiError(UNAVAILABLE);
+  } catch (err) {
+    if (err instanceof RequestAbortedError || !navigator.onLine) throw err;
+    await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+    response = await fetchOnce(path, signal);
+  }
+
+  if (!response.ok) throw await errorFrom(response);
+
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    throw new ApiError(UNAVAILABLE);
+  }
+  if (data === null || typeof data !== "object") throw new ApiError(UNAVAILABLE);
+  return { data: data as T, meta: parseMeta(response.headers) };
+}
+
+// 不可取消的相同請求共用同一個 Promise，避免不同元件同時查詢
+const inflight = new Map<string, Promise<ApiResult<unknown>>>();
+
+export function apiGetWithMeta<T>(
+  path: string,
+  options: RequestOptions = {}
+): Promise<ApiResult<T>> {
+  if (options.signal) return send<T>(path, options.signal);
+  let pending = inflight.get(path) as Promise<ApiResult<T>> | undefined;
+  if (!pending) {
+    pending = send<T>(path).finally(() => inflight.delete(path));
+    inflight.set(path, pending);
+  }
+  return pending;
+}
+
+export async function apiGet<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  return (await apiGetWithMeta<T>(path, options)).data;
+}

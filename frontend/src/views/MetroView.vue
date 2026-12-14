@@ -80,6 +80,11 @@ function onFocus(field: "from" | "to") {
 
 function onInputChange(field: "from" | "to") {
   const value = field === "from" ? fromInput.value : toInput.value;
+  // 輸入框內容一變就重新認定車站：完全相符的站名才算選定
+  const name = value.trim();
+  const known = metroStore.lines.some((l) => l.stations.some((s) => s.name === name));
+  if (field === "from") fromStation.value = known ? name : "";
+  else toStation.value = known ? name : "";
   runSuggest(value, field);
 }
 

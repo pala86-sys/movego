@@ -7,3 +7,9 @@ frontend/dev-dist/
 # OS
 .DS_Store
 Thumbs.db
+
+# 機密與本機備份（不可提交）
+.env
+.env.*
+.dev.vars
+*.rar

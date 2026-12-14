@@ -72,6 +72,7 @@ export interface RouteAtStop {
   route_name: string;
   direction: string;
   status: string;
+  is_mock: boolean;
 }
 
 export interface StopSearchResult {

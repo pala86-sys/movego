@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { ref } from "vue";
 
+import DataFreshness from "@/components/DataFreshness.vue";
 import FavoriteStar from "@/components/FavoriteStar.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import TopBar from "@/components/TopBar.vue";
+import { useFreshness } from "@/composables/useFreshness";
 import { useBusStore } from "@/stores/bus";
 import { useRecentQueriesStore } from "@/stores/recentQueries";
+import { displayStatus } from "@/utils/freshness";
 
 const busStore = useBusStore();
 const recentStore = useRecentQueriesStore();
@@ -13,6 +16,10 @@ const recentStore = useRecentQueriesStore();
 const keyword = ref("");
 const direction = ref<"outbound" | "inbound">("outbound");
 const hasSearched = ref(false);
+const freshness = useFreshness(
+  () => busStore.routeMeta,
+  () => busStore.refreshRoute()
+);
 
 // 改成手動送出才查詢（按 Enter 或搜尋按鈕），而不是打字就搜，
 // 避免打「611」的過程中「6」「61」「611」各自觸發一次 TDX 呼叫，浪費免費額度。
@@ -123,17 +130,27 @@ function back() {
           </button>
         </div>
 
+        <DataFreshness
+          :meta="busStore.routeMeta"
+          :freshness="freshness"
+          refreshable
+          @refresh="busStore.refreshRoute()"
+        />
+
         <div class="stop-list">
           <div
-            v-for="stop in (direction === 'outbound'
+            v-for="(stop, index) in (direction === 'outbound'
               ? busStore.currentRoute.outbound
               : busStore.currentRoute.inbound
             ).stops"
-            :key="stop.stop_name"
+            :key="index + stop.stop_name"
             class="list-item"
           >
             <span>{{ stop.stop_name }}</span>
-            <StatusBadge :status="stop.status" :show-mock-tag="stop.is_mock" />
+            <StatusBadge
+              :status="displayStatus(stop.status, freshness)"
+              :show-mock-tag="stop.is_mock"
+            />
           </div>
         </div>
       </div>

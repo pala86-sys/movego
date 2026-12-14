@@ -12,7 +12,11 @@ function keyOf(type: FavoriteType, key: string): string {
 
 export const useFavoritesStore = defineStore("favorites", {
   state: () => ({
-    items: loadFromStorage<FavoriteItem[]>(STORAGE_KEY, [])
+    items: loadFromStorage<FavoriteItem[]>(
+      STORAGE_KEY,
+      [],
+      (i) => typeof i.type === "string" && typeof i.key === "string"
+    )
   }),
   getters: {
     isFavorite: (state) => (type: FavoriteType, key: string) =>

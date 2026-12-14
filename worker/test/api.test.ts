@@ -1,0 +1,274 @@
+/** API 層整合測試：以假的 TDX／KV／D1 呼叫 worker.fetch，不發任何網路請求。 */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetBusStoreCheck, etaStatus, statusFromEta, pickSoonest } from "../src/bus";
+import { cachedEntry, clearMemoryCache } from "../src/cache";
+import type { Env } from "../src/env";
+import worker from "../src/index";
+import { planRoute, splitKnownSpur, statusFromLiveboardEntry, type MetroLine } from "../src/metro";
+import { statusFromAvailability } from "../src/parking";
+import { resetCooldown } from "../src/tdx";
+
+const NOW = Date.parse("2026-12-14T10:00:00+08:00");
+
+function fakeKv() {
+  const store = new Map<string, string>();
+  return {
+    store,
+    get: async (key: string) => (store.has(key) ? JSON.parse(store.get(key)!) : null),
+    put: async (key: string, value: string) => void store.set(key, value),
+    delete: async (key: string) => void store.delete(key),
+  };
+}
+
+const ROW = {
+  id: "Taipei:307",
+  name: "307",
+  operator: "測試客運",
+  city: "Taipei",
+  out_from: "甲站",
+  out_to: "乙站",
+  in_from: "乙站",
+  in_to: "甲站",
+  out_stops: JSON.stringify([
+    ["甲站", "S1"],
+    ["乙站", "S2"],
+  ]),
+  in_stops: JSON.stringify([
+    ["乙站", "S3"],
+    ["甲站", "S4"],
+  ]),
+};
+
+function fakeDb(): D1Database {
+  const statement = {
+    bind: () => statement,
+    first: async () => ROW,
+    all: async () => ({ results: [ROW] }),
+  };
+  return { prepare: () => statement } as unknown as D1Database;
+}
+
+const env = (extra: Record<string, unknown> = {}) =>
+  ({
+    USE_TDX: "true",
+    TDX_CLIENT_ID: "test-id",
+    TDX_CLIENT_SECRET: "test-secret",
+    ...extra,
+  }) as unknown as Env;
+
+const get = (path: string, e: Env = env()) =>
+  worker.fetch(new Request(`https://test.invalid${path}`), e);
+
+/** 假 TDX：token 一律成功，其餘交給 handler。 */
+function stubTdx(handler: (url: URL) => Response) {
+  const spy = vi.fn(async (input: string | URL) => {
+    const url = new URL(String(input));
+    return url.pathname.includes("/token") ? Response.json({ access_token: "t" }) : handler(url);
+  });
+  vi.stubGlobal("fetch", spy);
+  return spy;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  clearMemoryCache();
+  resetCooldown();
+  resetBusStoreCheck();
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("快取有效期限", () => {
+  it("讀取 KV 不會延長期限", async () => {
+    const e = env({ CACHE: fakeKv() });
+    let calls = 0;
+    const load = () => cachedEntry(e, "k", 60, async () => ++calls);
+    await load();
+    vi.setSystemTime(NOW + 59_000);
+    clearMemoryCache(); // 模擬另一個 isolate
+    const hit = await load();
+    expect(hit).toMatchObject({ value: 1, fromCache: true, expiresAt: NOW + 60_000 });
+    vi.setSystemTime(NOW + 61_000);
+    expect((await load()).value).toBe(2);
+  });
+});
+
+describe("到站狀態", () => {
+  it("區分停駛代碼與無資料", () => {
+    expect(statusFromEta(undefined)).toBe("無即時資料");
+    expect(statusFromEta({ StopStatus: 2 })).toBe("交管不停靠");
+    expect(statusFromEta({ StopStatus: 3 })).toBe("末班車已過");
+    expect(statusFromEta({ StopStatus: 4 })).toBe("今日未營運");
+    expect(statusFromLiveboardEntry({ ServiceStatus: 3 })).toBe("末班車已過");
+  });
+
+  it("倒數扣除經過時間，過舊不再倒數", () => {
+    expect(statusFromEta({ EstimateTime: 300 }, 120)).toBe("約 3 分鐘");
+    expect(statusFromEta({ EstimateTime: 300 }, 601)).toBe("資料已過期");
+    expect(statusFromLiveboardEntry({ EstimateTime: 5 }, 130)).toBe("約 3 分鐘");
+  });
+
+  it("同站多筆取最近一班，跨午夜的來源時間正確計算", () => {
+    expect(pickSoonest([{ EstimateTime: 600 }, { EstimateTime: 90 }, {}])).toEqual({
+      EstimateTime: 90,
+    });
+    vi.setSystemTime(Date.parse("2026-12-15T00:01:00+08:00"));
+    const eta = {
+      fetchedAt: Date.now(),
+      byUid: {
+        S1: [{ Direction: 0, EstimateTime: 300, SrcUpdateTime: "2026-12-14T23:59:00+08:00" }],
+      },
+    };
+    expect(etaStatus(eta, "S1", 0)).toBe("約 3 分鐘");
+  });
+
+  it("停車位負值視為沒有資料", () => {
+    expect(statusFromAvailability({ TotalSpaces: 10, AvailableSpaces: -1 })).toEqual([
+      "正常",
+      10,
+      null,
+    ]);
+  });
+});
+
+describe("捷運支線", () => {
+  const line = (id: string, names: string[]): MetroLine => ({
+    id,
+    name: id,
+    color: "#000",
+    stations: names.map((name) => ({ id: name, name })),
+  });
+
+  it("新北投接在北投，而不是淡水", () => {
+    const { main, branch } = splitKnownSpur("R", line("R", ["北投", "淡水", "新北投"]).stations);
+    expect(main.map((s) => s.name)).toEqual(["北投", "淡水"]);
+    expect(branch!.map((s) => s.name)).toEqual(["北投", "新北投"]);
+  });
+
+  it("蘆洲直達南勢角不算轉乘，迴龍往蘆洲仍需轉乘", () => {
+    const lines = [
+      line("O", ["南勢角", "民權西路", "大橋頭", "迴龍"]),
+      line("O-seg1", ["大橋頭", "蘆洲"]),
+    ];
+    expect(planRoute(lines, "蘆洲", "南勢角")).toMatchObject({
+      transfer_count: 0,
+      total_stop_count: 3,
+    });
+    expect(planRoute(lines, "迴龍", "南勢角")!.legs.map((l) => l.line_id)).toEqual(["O"]);
+    expect(planRoute(lines, "迴龍", "蘆洲")!.transfer_count).toBe(1);
+  });
+});
+
+describe("參數驗證", () => {
+  it.each([
+    ["/api/stop/nearby?lat=999&lng=999", "OUT_OF_SERVICE_AREA"],
+    ["/api/stop/nearby?lat=25", "INVALID_PARAM"],
+    ["/api/bike/nearby?lat=abc&lng=121", "INVALID_PARAM"],
+    [`/api/stop/search?keyword=${"a".repeat(51)}`, "INVALID_PARAM"],
+    ["/api/metro/liveboard", "INVALID_PARAM"],
+  ])("%s → 422 %s", async (path, code) => {
+    const spy = stubTdx(() => Response.json([]));
+    const res = await get(path);
+    expect(res.status).toBe(422);
+    expect(await res.json()).toMatchObject({ errorCode: code });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("空白公車搜尋不回傳全部路線", async () => {
+    expect(await (await get("/api/bus/search?keyword=")).json()).toEqual([]);
+  });
+
+  it("不存在的捷運站不查看板", async () => {
+    const spy = stubTdx((url) =>
+      Response.json(
+        url.pathname.includes("StationOfLine")
+          ? [{ LineID: "R", Stations: [{ Sequence: 1, StationName: { Zh_tw: "淡水" } }] }]
+          : [],
+      ),
+    );
+    expect((await get("/api/metro/liveboard?station=亂打")).status).toBe(404);
+    expect(spy.mock.calls.some(([u]) => String(u).includes("LiveBoard"))).toBe(false);
+  });
+});
+
+describe("資料狀態", () => {
+  it("TDX 啟用但沒有 D1 資料時不回傳示範路線", async () => {
+    const res = await get("/api/bus/search?keyword=307");
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ errorCode: "DATA_NOT_READY" });
+  });
+
+  it("未啟用 TDX 時明確標示 DEMO", async () => {
+    const res = await get("/api/stop/arrivals?name=台北車站", env({ USE_TDX: "false" }));
+    expect(res.headers.get("X-Data-Freshness")).toBe("DEMO");
+    const body = (await res.json()) as { routes: { is_mock: boolean }[] };
+    expect(body.routes.every((r) => r.is_mock)).toBe(true);
+  });
+
+  it("TDX 啟用時站牌搜尋不含模擬到站", async () => {
+    const body = (await (
+      await get("/api/stop/search?keyword=甲", env({ DB: fakeDb() }))
+    ).json()) as { routes: { status: string; is_mock: boolean }[] }[];
+    expect(body[0].routes.every((r) => r.status === "無即時資料" && !r.is_mock)).toBe(true);
+  });
+
+  it("站牌到站：LIVE → CACHED，不重打上游", async () => {
+    const spy = stubTdx(() =>
+      Response.json([{ StopUID: "S1", Direction: 0, EstimateTime: 240 }]),
+    );
+    const e = env({ DB: fakeDb() });
+    const path = "/api/stop/arrivals?name=甲站";
+    const first = await get(path, e);
+    expect(first.headers.get("X-Data-Freshness")).toBe("LIVE");
+    expect(first.headers.get("X-Data-Max-Age")).toBe("60");
+    vi.setSystemTime(NOW + 30_000);
+    const second = await get(path, e);
+    expect(second.headers.get("X-Data-Freshness")).toBe("CACHED");
+    expect(second.headers.get("X-Data-Max-Age")).toBe("30");
+    expect(await second.json()).toMatchObject({
+      routes: [{ direction: "去程", status: "約 4 分鐘" }, { status: "無即時資料" }],
+    });
+    expect(spy).toHaveBeenCalledTimes(2); // token + ETA
+  });
+
+  it("TDX 失敗時路線仍回傳靜態站牌", async () => {
+    stubTdx(() => new Response("", { status: 500 }));
+    const res = await get("/api/bus/Taipei%3A307", env({ DB: fakeDb() }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Data-Freshness")).toBe("UNAVAILABLE");
+    expect(await res.json()).toMatchObject({
+      outbound: { stops: [{ status: "無即時資料" }, { status: "無即時資料" }] },
+    });
+  });
+});
+
+describe("TDX 限流與授權", () => {
+  const path = "/api/bike/nearby?lat=25.04&lng=121.51";
+
+  it("429 後進入冷卻，不再打上游", async () => {
+    const spy = stubTdx(() => new Response("", { status: 429, headers: { "Retry-After": "20" } }));
+    const res = await get(path);
+    expect(res.status).toBe(503);
+    expect(res.headers.get("Retry-After")).toBe("20");
+    const calls = spy.mock.calls.length;
+    expect(await (await get(path)).json()).toMatchObject({ errorCode: "UPSTREAM_RATE_LIMITED" });
+    expect(spy.mock.calls.length).toBe(calls);
+  });
+
+  it("401 換一次 token 後重試", async () => {
+    let first = true;
+    const spy = stubTdx(() => {
+      const status = first ? 401 : 200;
+      first = false;
+      return new Response("[]", { status });
+    });
+    expect((await get(path)).status).toBe(200);
+    expect(spy.mock.calls.filter(([u]) => String(u).includes("/token"))).toHaveLength(2);
+  });
+});

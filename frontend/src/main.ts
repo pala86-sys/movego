@@ -14,4 +14,7 @@ app.use(router);
 
 initTheme();
 
+// 舊版 Service Worker 曾快取即時到站資料，升級後清掉
+globalThis.caches?.delete("movego-api-cache").catch(() => {});
+
 app.mount("#app");
