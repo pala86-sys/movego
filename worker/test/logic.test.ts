@@ -87,9 +87,9 @@ describe("applyTerminusExtensions", () => {
 
 describe("statusFromEta", () => {
   it("handles missing / not departed", () => {
-    expect(statusFromEta(null)).toBe("尚未發車");
+    expect(statusFromEta(null)).toBe("無即時資料");
     expect(statusFromEta({ StopStatus: 1, EstimateTime: 10 })).toBe("尚未發車");
-    expect(statusFromEta({ StopStatus: 0 })).toBe("尚未發車");
+    expect(statusFromEta({ StopStatus: 0 })).toBe("無即時資料");
   });
   it("arriving and minutes", () => {
     expect(statusFromEta({ EstimateTime: 20 })).toBe("進站中");
@@ -126,7 +126,7 @@ describe("splitIntoContiguousSegments", () => {
 describe("statusFromLiveboardEntry", () => {
   it("covers the cases", () => {
     expect(statusFromLiveboardEntry({ ServiceStatus: 1, EstimateTime: 3 })).toBe("尚未發車");
-    expect(statusFromLiveboardEntry({})).toBe("尚未發車");
+    expect(statusFromLiveboardEntry({})).toBe("無即時資料");
     expect(statusFromLiveboardEntry({ EstimateTime: 0 })).toBe("進站中");
     expect(statusFromLiveboardEntry({ EstimateTime: 5 })).toBe("約 5 分鐘");
   });

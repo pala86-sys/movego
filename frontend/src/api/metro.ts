@@ -1,4 +1,4 @@
-import { apiGet } from "@/api/client";
+import { apiGet, apiGetWithMeta } from "@/api/client";
 import type {
   MetroLine,
   MetroLiveboardEntry,
@@ -26,6 +26,20 @@ export function planMetroRoute(from: string, to: string): Promise<MetroRoutePlan
   );
 }
 
-export function fetchMetroLiveboard(station: string): Promise<MetroLiveboardEntry[]> {
-  return apiGet<MetroLiveboardEntry[]>(`/metro/liveboard?station=${encodeURIComponent(station)}`);
+export function fetchMetroLiveboard(station: string) {
+  return apiGetWithMeta<MetroLiveboardEntry[]>(
+    `/metro/liveboard?station=${encodeURIComponent(station)}`
+  );
+}
+
+export interface FirstLastTrain {
+  line_id: string;
+  destination: string;
+  days: string;
+  first: string;
+  last: string;
+}
+
+export function fetchFirstLastTrains(station: string): Promise<FirstLastTrain[]> {
+  return apiGet<FirstLastTrain[]>(`/metro/first-last?station=${encodeURIComponent(station)}`);
 }

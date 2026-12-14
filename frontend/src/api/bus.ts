@@ -1,4 +1,4 @@
-import { apiGet } from "@/api/client";
+import { apiGet, apiGetWithMeta } from "@/api/client";
 import type { BusRoute, BusRouteSummary } from "@/types";
 
 export function searchBusRoutes(keyword: string, signal?: AbortSignal): Promise<BusRouteSummary[]> {
@@ -7,6 +7,6 @@ export function searchBusRoutes(keyword: string, signal?: AbortSignal): Promise<
   });
 }
 
-export function fetchBusRoute(routeId: string): Promise<BusRoute> {
-  return apiGet<BusRoute>(`/bus/${encodeURIComponent(routeId)}`);
+export function fetchBusRoute(routeId: string) {
+  return apiGetWithMeta<BusRoute>(`/bus/${encodeURIComponent(routeId)}`);
 }

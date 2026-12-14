@@ -36,6 +36,10 @@ export const useSettingsStore = defineStore("settings", {
       this.flags[key] = value;
       saveToStorage(STORAGE_KEY, this.flags);
     },
+    reset() {
+      this.flags = { ...DEFAULT_FLAGS };
+      saveToStorage(STORAGE_KEY, this.flags);
+    },
     toggle(key: keyof FeatureFlags) {
       this.set(key, !this.flags[key]);
     }

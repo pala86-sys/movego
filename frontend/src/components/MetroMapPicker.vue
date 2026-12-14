@@ -3,9 +3,10 @@
  * 捷運路線圖選站元件：以「每條路線一個直式站牌圖」的方式呈現（可切換路線分頁），
  * 點擊任一站名可選擇設為起點或終點。分支線（支線）會附掛在主線分頁下方顯示。
  */
-import { computed, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useRouter } from "vue-router";
 
+import AppIcon from "@/components/AppIcon.vue";
 import { useMetroStore } from "@/stores/metro";
 import type { MetroLine } from "@/types";
 
@@ -25,7 +26,7 @@ interface LineGroup {
   branches: MetroLine[];
 }
 
-const GROUP_ORDER = ["BR", "BL", "G", "R", "O", "Y"];
+const GROUP_ORDER = ["BR", "BL", "G", "R", "O", "Y", "LB"];
 
 const groups = computed<LineGroup[]>(() => {
   const byId = new Map(metroStore.lines.map((line) => [line.id, line]));
@@ -86,14 +87,42 @@ function viewLiveboard() {
   emit("close");
   router.push({ path: "/metro/station/" + encodeURIComponent(name) });
 }
+
+// Esc 先關選單再關整個面板；開啟時把焦點移進來、關閉時還回去
+const closeButton = ref<HTMLButtonElement | null>(null);
+let opener: HTMLElement | null = null;
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.key !== "Escape") return;
+  if (actionSheetStation.value) cancelAction();
+  else emit("close");
+}
+
+onMounted(() => {
+  opener = document.activeElement as HTMLElement | null;
+  closeButton.value?.focus();
+  document.addEventListener("keydown", onKeydown);
+});
+onUnmounted(() => {
+  document.removeEventListener("keydown", onKeydown);
+  opener?.focus();
+});
 </script>
 
 <template>
   <div class="picker-overlay" @click.self="emit('close')">
-    <div class="picker-sheet">
+    <div class="picker-sheet" role="dialog" aria-modal="true" aria-label="捷運路線圖選站">
       <div class="picker-header">
         <div class="picker-title">捷運路線圖選站</div>
-        <button class="close-btn" type="button" aria-label="關閉" @click="emit('close')">✕</button>
+        <button
+          ref="closeButton"
+          class="icon-btn"
+          type="button"
+          aria-label="關閉"
+          @click="emit('close')"
+        >
+          <AppIcon name="close" />
+        </button>
       </div>
 
       <div class="group-tabs">
@@ -114,9 +143,10 @@ function viewLiveboard() {
 
       <div v-if="activeGroup" class="line-body">
         <div class="line-diagram" :style="{ '--line-color': activeGroup.color }">
-          <div
+          <button
             v-for="station in activeGroup.main.stations"
             :key="station.id"
+            type="button"
             class="station-row"
             @click="openStation(station.name)"
           >
@@ -125,7 +155,7 @@ function viewLiveboard() {
             <span v-if="transferLabel(station.name, activeGroup.groupId)" class="transfer-label">{{
               transferLabel(station.name, activeGroup.groupId)
             }}</span>
-          </div>
+          </button>
         </div>
 
         <template v-for="branch in activeGroup.branches" :key="branch.id">
@@ -133,20 +163,21 @@ function viewLiveboard() {
             支線：{{ branch.name.replace(activeGroup.main.name, "").replace(/[（）]/g, "") }}
           </div>
           <div class="line-diagram branch" :style="{ '--line-color': activeGroup.color }">
-            <div
+            <button
               v-for="station in branch.stations"
               :key="station.id"
+              type="button"
               class="station-row"
               @click="openStation(station.name)"
             >
               <span class="station-dot"></span>
               <span class="station-name">{{ station.name }}</span>
-            </div>
+            </button>
           </div>
         </template>
       </div>
 
-      <div v-else class="empty-hint">路線資料載入中…</div>
+      <div v-else class="muted">路線資料載入中…</div>
     </div>
 
     <div v-if="actionSheetStation" class="action-sheet-overlay" @click.self="cancelAction">
@@ -189,7 +220,7 @@ function viewLiveboard() {
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.4);
-  z-index: 100;
+  z-index: 1150;
   display: flex;
   align-items: flex-end;
 }
@@ -214,16 +245,6 @@ function viewLiveboard() {
 .picker-title {
   font-size: 18px;
   font-weight: 800;
-}
-
-.close-btn {
-  min-width: 44px;
-  min-height: 44px;
-  border: none;
-  background: var(--color-surface);
-  border-radius: 12px;
-  font-size: 16px;
-  cursor: pointer;
 }
 
 .group-tabs {
@@ -287,6 +308,12 @@ function viewLiveboard() {
 }
 
 .station-row {
+  width: 100%;
+  border: none;
+  background: none;
+  color: inherit;
+  text-align: left;
+  padding: 0;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -324,7 +351,7 @@ function viewLiveboard() {
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.45);
-  z-index: 110;
+  z-index: 1160;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -342,5 +369,18 @@ function viewLiveboard() {
   font-weight: 800;
   font-size: 17px;
   margin-bottom: 14px;
+}
+
+@media (min-width: 768px) {
+  .picker-overlay,
+  .action-sheet-overlay {
+    align-items: center;
+    justify-content: center;
+  }
+  .picker-sheet,
+  .action-sheet {
+    max-width: 520px;
+    border-radius: var(--radius-lg);
+  }
 }
 </style>

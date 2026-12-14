@@ -12,7 +12,11 @@ function makeId(): string {
 
 export const useCustomRoutesStore = defineStore("customRoutes", {
   state: () => ({
-    items: loadFromStorage<CustomRoute[]>(STORAGE_KEY, [])
+    items: loadFromStorage<CustomRoute[]>(
+      STORAGE_KEY,
+      [],
+      (i) => typeof i.id === "string" && Array.isArray(i.legs)
+    )
   }),
   getters: {
     byId: (state) => (id: string) => state.items.find((r) => r.id === id) ?? null
@@ -29,6 +33,21 @@ export const useCustomRoutesStore = defineStore("customRoutes", {
       if (!route) return;
       route.name = name;
       route.legs = legs;
+      saveToStorage(STORAGE_KEY, this.items);
+    },
+    /** 復原剛刪除的路線 */
+    restore(route: CustomRoute) {
+      if (this.items.some((r) => r.id === route.id)) return;
+      this.items.push(route);
+      this.items.sort((a, b) => b.createdAt - a.createdAt);
+      saveToStorage(STORAGE_KEY, this.items);
+    },
+    replaceAll(items: CustomRoute[]) {
+      this.items = items;
+      saveToStorage(STORAGE_KEY, this.items);
+    },
+    clear() {
+      this.items = [];
       saveToStorage(STORAGE_KEY, this.items);
     },
     remove(id: string) {

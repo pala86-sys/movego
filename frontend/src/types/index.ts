@@ -22,6 +22,9 @@ export interface MetroRouteLeg {
   board_station: string;
   alight_station: string;
   stop_count: number;
+  /** 舊版後端沒有這兩個欄位 */
+  direction?: string;
+  stations?: string[];
 }
 
 export interface MetroRoutePlan {
@@ -72,6 +75,7 @@ export interface RouteAtStop {
   route_name: string;
   direction: string;
   status: string;
+  is_mock: boolean;
 }
 
 export interface StopSearchResult {
@@ -94,6 +98,8 @@ export interface ParkingLot {
   id: string;
   name: string;
   address: string;
+  /** 舊版後端沒有此欄位 */
+  fare?: string;
   lat: number;
   lng: number;
   total_spaces: number | null;
@@ -128,13 +134,30 @@ export interface FeatureFlags {
   nearbyYoubike: boolean;
 }
 
-export type FavoriteType = "metro-station" | "bus-route" | "stop";
+export type FavoriteType =
+  | "metro-station"
+  | "bus-route"
+  | "stop"
+  | "bus-stop"
+  | "bike"
+  | "parking"
+  | "rail-od"
+  | "rail-station";
+
+export type BusDirectionKey = "outbound" | "inbound";
 
 export interface FavoriteItem {
   type: FavoriteType;
   key: string;
   label: string;
   addedAt: number;
+  /** 使用者自訂名稱 */
+  customName?: string;
+  /** 手動排序位置；沒有值的新項目排在最前面 */
+  order?: number;
+  /** YouBike／停車場收藏用來在地圖上定位 */
+  lat?: number;
+  lng?: number;
 }
 
 export interface RecentQuery {
@@ -144,6 +167,19 @@ export interface RecentQuery {
   queriedAt: number;
   /** 捷運路線查詢時的起點站名；只有 type 為 metro-station 且來自完整路線查詢時才會有值 */
   fromKey?: string;
+  /** 公車路線查詢時看的方向與站牌 */
+  direction?: BusDirectionKey;
+  stop?: string;
+}
+
+export interface TimelineLeg {
+  lineName: string;
+  color: string;
+  board: string;
+  alight: string;
+  stopCount: number;
+  direction?: string;
+  stations: string[];
 }
 
 /** 使用者手動排出來的一段路（例如自己知道的抄近路轉乘方式），不是系統算出來的。 */

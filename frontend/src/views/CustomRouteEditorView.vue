@@ -3,6 +3,8 @@
 import { computed, onMounted, ref } from "vue";
 import { useRouter } from "vue-router";
 
+import AppIcon from "@/components/AppIcon.vue";
+import RouteBadge from "@/components/RouteBadge.vue";
 import TopBar from "@/components/TopBar.vue";
 import { useCustomRoutesStore } from "@/stores/customRoutes";
 import { useMetroStore } from "@/stores/metro";
@@ -78,33 +80,31 @@ const canAddLeg = computed(
 </script>
 
 <template>
-  <div class="page">
-    <TopBar :title="id ? '編輯自訂路線' : '新增自訂路線'" />
-    <button class="btn btn-outline back-btn" type="button" @click="router.push('/favorites')">
-      ‹ 返回收藏
-    </button>
+  <div class="page page-narrow">
+    <TopBar :title="id ? '編輯自訂路線' : '新增自訂路線'" back="/favorites" />
 
     <div class="card">
-      <label class="field-label">路線名稱（自動依起點終點產生）</label>
+      <p class="field-label">路線名稱（自動依起點終點產生）</p>
       <div class="route-name-display">{{ routeName || "請先在下方加入至少一段路線" }}</div>
     </div>
 
-    <div class="section-title">已加入的段路</div>
+    <h2 class="section-title">已加入的段路</h2>
     <div class="card">
-      <div v-if="legs.length === 0" class="empty-hint">還沒有加入任何一段</div>
+      <div v-if="legs.length === 0" class="muted">還沒有加入任何一段</div>
       <div v-for="(leg, index) in legs" :key="index" class="leg-row">
-        <div class="leg-line" :style="{ background: leg.lineColor }">{{ leg.lineName }}</div>
+        <RouteBadge :label="leg.lineName" :color="leg.lineColor" />
         <div class="leg-text">{{ leg.from }} → {{ leg.to }}</div>
-        <button class="remove-btn" type="button" aria-label="移除這一段" @click="removeLeg(index)">
-          ✕
+        <button class="icon-btn" type="button" aria-label="移除這一段" @click="removeLeg(index)">
+          <AppIcon name="close" />
         </button>
       </div>
     </div>
 
-    <div class="section-title">加入一段</div>
+    <h2 class="section-title">加入一段</h2>
     <div class="card">
-      <label class="field-label">路線</label>
+      <label class="field-label" for="leg-line">路線</label>
       <select
+        id="leg-line"
         v-model="selectedLineId"
         class="input"
         @change="
@@ -119,16 +119,16 @@ const canAddLeg = computed(
       </select>
 
       <template v-if="selectedLine">
-        <label class="field-label" style="margin-top: 12px">上車站</label>
-        <select v-model="boardStation" class="input">
+        <label class="field-label" style="margin-top: 12px" for="leg-from">上車站</label>
+        <select id="leg-from" v-model="boardStation" class="input">
           <option value="" disabled>請選擇上車站</option>
           <option v-for="s in selectedLine.stations" :key="s.id" :value="s.name">
             {{ s.name }}
           </option>
         </select>
 
-        <label class="field-label" style="margin-top: 12px">下車／轉乘站</label>
-        <select v-model="alightStation" class="input">
+        <label class="field-label" style="margin-top: 12px" for="leg-to">下車／轉乘站</label>
+        <select id="leg-to" v-model="alightStation" class="input">
           <option value="" disabled>請選擇下車站</option>
           <option v-for="s in selectedLine.stations" :key="s.id" :value="s.name">
             {{ s.name }}
@@ -143,7 +143,7 @@ const canAddLeg = computed(
         :disabled="!canAddLeg"
         @click="addLeg"
       >
-        ＋ 加入這一段
+        <AppIcon name="plus" :size="20" />加入這一段
       </button>
     </div>
 
@@ -160,10 +160,6 @@ const canAddLeg = computed(
 </template>
 
 <style scoped>
-.back-btn {
-  margin-bottom: 14px;
-}
-
 .field-label {
   display: block;
   font-size: 13px;
@@ -196,27 +192,8 @@ const canAddLeg = computed(
   border-bottom: none;
 }
 
-.leg-line {
-  flex-shrink: 0;
-  color: #fff;
-  font-weight: 700;
-  font-size: 12px;
-  padding: 4px 8px;
-  border-radius: 8px;
-}
-
 .leg-text {
   flex: 1;
   font-size: 15px;
-}
-
-.remove-btn {
-  min-width: 44px;
-  min-height: 44px;
-  border: none;
-  background: none;
-  color: var(--color-text-muted);
-  font-size: 16px;
-  cursor: pointer;
 }
 </style>

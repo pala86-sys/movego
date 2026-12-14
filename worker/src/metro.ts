@@ -1,7 +1,16 @@
 /** 捷運：路線／站點、路線規劃（Dijkstra）、即時看板。 */
-import { cached } from "./cache";
+import { cached, cachedEntry } from "./cache";
 import metroLinesMock from "./data/metro_lines.json";
 import { tdxEnabled, type Env } from "./env";
+import { metaFromEntries, type Result } from "./meta";
+import {
+  ageSeconds,
+  EXPIRED,
+  MAX_SOURCE_AGE_SECONDS,
+  NO_DATA,
+  SERVICE_STATUS,
+  sourceTime,
+} from "./status";
 import { asArray, tdxGet, zhText, type Json } from "./tdx";
 
 export interface MetroStation {
@@ -21,6 +30,10 @@ export interface MetroRouteLeg {
   board_station: string;
   alight_station: string;
   stop_count: number;
+  /** 搭乘方向的終點站 */
+  direction: string;
+  /** 依序經過的車站（含上下車站） */
+  stations: string[];
 }
 export interface MetroRoutePlan {
   from_station: string;
@@ -56,6 +69,8 @@ const LINE_COLORS: Record<string, string> = {
   O: "#f8b61c",
   BR: "#c48c31",
   Y: "#fdb827",
+  // 三鶯線識別色為淺藍色；官方色碼尚未取得，暫用近似值
+  LB: "#79bce8",
 };
 const DEFAULT_COLOR = "#8a8a8a";
 
@@ -67,12 +82,37 @@ const LINE_NAMES: Record<string, string> = {
   O: "中和新蘆線",
   BR: "文湖線",
   Y: "環狀線",
+  LB: "三鶯線",
 };
 
 // TDX 對有分岔的路線（中和新蘆線），Sequence 會跳號；用這張表標記跳號後那一段的第一站應接在主線哪一站之後。
 const KNOWN_BRANCH_ATTACHMENTS: Record<string, string> = {
   "O|三重國小": "大橋頭",
 };
+
+// TDX 把這些支線的 Sequence 接著主線末端連號，無法靠跳號辨識，需依站名拆出。
+const KNOWN_SPURS: Record<string, { station: string; attachTo: string }> = {
+  R: { station: "新北投", attachTo: "北投" },
+  G: { station: "小碧潭", attachTo: "七張" },
+};
+
+// 支線列車直通主線（不需轉乘）：直通範圍是從分岔站往主線起點方向。
+const THROUGH_SERVICES: Record<string, { main: string; junction: string }> = {
+  // TDX 的支線代號
+  "O-seg1": { main: "O", junction: "大橋頭" },
+  // 內建靜態路網（USE_TDX=false）的代號
+  "O-LZ": { main: "O", junction: "大橋頭" },
+  "O-LL": { main: "O", junction: "大橋頭" },
+};
+
+/** 把 KNOWN_SPURS 列出的支線站從主線拆出；分岔站不存在時保守不動。 */
+export function splitKnownSpur(lineId: string, stations: MetroStation[]) {
+  const spur = KNOWN_SPURS[lineId];
+  const station = spur && stations.find((s) => s.name === spur.station);
+  const junction = spur && stations.find((s) => s.name === spur.attachTo);
+  if (!station || !junction) return { main: stations, branch: null };
+  return { main: stations.filter((s) => s !== station), branch: [junction, station] };
+}
 
 // 官方已通車、但 TDX 尚未補上的路線端點延伸。key：路線代碼|TDX 目前端點站名；
 // 等 TDX 補上同名站後自動變成 no-op。
@@ -109,13 +149,17 @@ export function splitIntoContiguousSegments(stationsRaw: Json[]): Json[][] {
   return segments;
 }
 
-export function statusFromLiveboardEntry(entry: Json): string {
+export function statusFromLiveboardEntry(entry: Json, elapsedSeconds = 0): string {
   const serviceStatus = entry.ServiceStatus;
-  if (serviceStatus !== undefined && serviceStatus !== null && serviceStatus !== 0) return "尚未發車";
+  if (serviceStatus !== undefined && serviceStatus !== null && serviceStatus !== 0) {
+    return SERVICE_STATUS[serviceStatus as number] ?? NO_DATA;
+  }
   const estimate = entry.EstimateTime;
-  if (estimate === undefined || estimate === null) return "尚未發車";
-  if (estimate <= 0) return "進站中";
-  return `約 ${estimate} 分鐘`;
+  if (estimate === undefined || estimate === null) return NO_DATA;
+  if (elapsedSeconds > MAX_SOURCE_AGE_SECONDS) return EXPIRED;
+  const remaining = estimate - Math.floor(elapsedSeconds / 60);
+  if (remaining <= 0) return "進站中";
+  return `約 ${remaining} 分鐘`;
 }
 
 function toStations(segment: Json[]): MetroStation[] {
@@ -140,8 +184,16 @@ async function fetchLinesTdx(env: Env): Promise<MetroLine[]> {
 
         let mainStations = toStations(segments[0]);
         if (!mainStations.length) continue;
-        mainStations = applyTerminusExtensions(lineId, mainStations);
-        lines.push({ id: lineId, name: lineName, color: lineColor, stations: mainStations });
+        const spur = splitKnownSpur(lineId, applyTerminusExtensions(lineId, mainStations));
+        lines.push({ id: lineId, name: lineName, color: lineColor, stations: spur.main });
+        if (spur.branch) {
+          lines.push({
+            id: `${lineId}-spur`,
+            name: `${lineName}（支線）`,
+            color: lineColor,
+            stations: spur.branch,
+          });
+        }
 
         segments.slice(1).forEach((segment, i) => {
           const branch = toStations(segment);
@@ -184,10 +236,6 @@ export function searchStationsIn(lines: MetroLine[], keyword: string) {
     .map(([name, ids]) => ({ name, line_ids: [...ids].sort() }));
 }
 
-export async function searchStations(env: Env, keyword: string) {
-  return searchStationsIn(await loadLines(env), keyword);
-}
-
 // ---------------------------------------------------------------- 路線規劃
 
 type NodeKey = string;
@@ -199,6 +247,8 @@ interface Edge {
 interface Graph {
   graph: Map<NodeKey, Edge[]>;
   stationToNodes: Map<string, NodeKey[]>;
+  /** 各線實際行駛的站序（含直通路段） */
+  serviceStations: Map<string, string[]>;
 }
 
 const SEP = "\u0001";
@@ -217,6 +267,7 @@ function buildGraph(lines: MetroLine[]): Graph {
 
   const graph = new Map<NodeKey, Edge[]>();
   const stationToNodes = new Map<string, NodeKey[]>();
+  const serviceStations = new Map<string, string[]>();
   const edgesOf = (k: NodeKey) => {
     let e = graph.get(k);
     if (!e) graph.set(k, (e = []));
@@ -224,7 +275,14 @@ function buildGraph(lines: MetroLine[]): Graph {
   };
 
   for (const line of lines) {
-    const names = line.stations.map((s) => s.name);
+    let names = line.stations.map((s) => s.name);
+    const through = THROUGH_SERVICES[line.id];
+    if (through && names[0] === through.junction) {
+      const main = lines.find((l) => l.id === through.main)?.stations.map((s) => s.name) ?? [];
+      const at = main.indexOf(through.junction);
+      if (at > 0) names = [...main.slice(0, at), ...names];
+    }
+    serviceStations.set(line.id, names);
     names.forEach((name, i) => {
       const node = nodeKey(line.id, name);
       edgesOf(node);
@@ -245,7 +303,7 @@ function buildGraph(lines: MetroLine[]): Graph {
     }
   }
 
-  const built = { graph, stationToNodes };
+  const built = { graph, stationToNodes, serviceStations };
   graphCache.set(lines, built);
   return built;
 }
@@ -299,7 +357,7 @@ export function planRoute(
   fromStation: string,
   toStation: string,
 ): MetroRoutePlan | null {
-  const { graph, stationToNodes } = buildGraph(lines);
+  const { graph, stationToNodes, serviceStations } = buildGraph(lines);
 
   if (!stationToNodes.has(fromStation) || !stationToNodes.has(toStation)) return null;
   if (fromStation === toStation) return null;
@@ -345,30 +403,35 @@ export function planRoute(
   path.reverse();
 
   const linesById = new Map(lines.map((l) => [l.id, l]));
-  const makeLeg = (lineId: string, board: string, alight: string, stopCount: number): MetroRouteLeg => ({
-    line_id: lineId,
-    line_name: linesById.get(lineId)!.name,
-    line_color: linesById.get(lineId)!.color,
-    board_station: board,
-    alight_station: alight,
-    stop_count: stopCount,
-  });
+  const makeLeg = (lineId: string, board: string, alight: string): MetroRouteLeg => {
+    const names = serviceStations.get(lineId)!;
+    const from = names.indexOf(board);
+    const to = names.indexOf(alight);
+    const forward = to >= from;
+    const passed = forward ? names.slice(from, to + 1) : names.slice(to, from + 1).reverse();
+    return {
+      line_id: lineId,
+      line_name: linesById.get(lineId)!.name,
+      line_color: linesById.get(lineId)!.color,
+      board_station: board,
+      alight_station: alight,
+      stop_count: passed.length - 1,
+      direction: forward ? names[names.length - 1] : names[0],
+      stations: passed,
+    };
+  };
 
   const legs: MetroRouteLeg[] = [];
   let currentLine = nodeLine(node); // 回溯終點就是實際使用的起點節點
   let boardStation = fromStation;
-  let stopCount = 0;
   for (const { node: n, isTransfer } of path) {
     if (isTransfer) {
-      legs.push(makeLeg(currentLine, boardStation, nodeStation(n), stopCount));
+      legs.push(makeLeg(currentLine, boardStation, nodeStation(n)));
       currentLine = nodeLine(n);
       boardStation = nodeStation(n);
-      stopCount = 0;
-    } else {
-      stopCount += 1;
     }
   }
-  legs.push(makeLeg(currentLine, boardStation, toStation, stopCount));
+  legs.push(makeLeg(currentLine, boardStation, toStation));
 
   const totalStops = legs.reduce((sum, leg) => sum + leg.stop_count, 0);
   const transferCount = legs.length - 1;
@@ -401,22 +464,82 @@ async function eachRailSystem(fn: (railSystem: string) => Promise<void>): Promis
   if (succeeded === 0 && lastError) throw lastError;
 }
 
-/** 回傳指定站名的即時列車看板；未啟用 TDX 時回傳 null。 */
-export async function getLiveboard(env: Env, stationName: string) {
+/** 回傳指定站名的即時列車看板；未啟用 TDX 時回傳 null。呼叫端需先確認站名存在。 */
+export async function getLiveboard(
+  env: Env,
+  stationName: string,
+): Promise<Result<{ destination: string; status: string }[]> | null> {
   if (!tdxEnabled(env)) return null;
   // 免費額度很緊，快取 60 秒優先保護額度
-  return cached(env, `metro:liveboard:${stationName}`, 60, async () => {
+  const entry = await cachedEntry(env, `metro:liveboard:${stationName}`, 60, async () => {
     const filter = `StationName/Zh_tw eq '${stationName.replace(/'/g, "''")}'`;
-    const board: { destination: string; status: string }[] = [];
+    const board: Json[] = [];
     await eachRailSystem(async (railSystem) => {
       const data = await tdxGet(env, `/v2/Rail/Metro/LiveBoard/${railSystem}`, { $filter: filter });
-      for (const entry of asArray(data)) {
-        const destination = zhText(entry.DestinationStationName) || entry.TripHeadSign || "";
-        board.push({ destination, status: statusFromLiveboardEntry(entry) });
-      }
+      board.push(...asArray(data));
     });
     return board;
   });
+  const times = entry.value.map(sourceTime).filter((t): t is number => t !== null);
+  return {
+    data: entry.value.map((item) => ({
+      destination: zhText(item.DestinationStationName) || item.TripHeadSign || "",
+      status: statusFromLiveboardEntry(item, ageSeconds(item, entry.fetchedAt)),
+    })),
+    meta: {
+      ...metaFromEntries([entry]),
+      sourceUpdatedAt: times.length ? Math.min(...times) : undefined,
+    },
+  };
+}
+
+/** TDX 的營運日描述；欄位缺漏時回空字串，不自行推測。 */
+export function serviceDayLabel(day: Json | string | null | undefined): string {
+  if (!day) return "";
+  if (typeof day === "string") return day;
+  if (day.ServiceTag) return String(day.ServiceTag);
+  const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"].every((d) => day[d]);
+  const weekend = !!(day.Saturday && day.Sunday);
+  if (weekdays && weekend) return "每日";
+  if (weekdays) return "平日";
+  if (weekend) return "假日";
+  return "";
+}
+
+export interface FirstLastTrain {
+  line_id: string;
+  destination: string;
+  days: string;
+  first: string;
+  last: string;
+}
+
+/** 指定站名的首末班車（TDX 公告時刻）；未啟用 TDX 時回傳 null。整個系統一次抓回快取一天。 */
+export async function getFirstLastTrains(
+  env: Env,
+  stationName: string,
+): Promise<Result<FirstLastTrain[]> | null> {
+  if (!tdxEnabled(env)) return null;
+  const entries: Awaited<ReturnType<typeof cachedEntry<Json[]>>>[] = [];
+  await eachRailSystem(async (railSystem) => {
+    entries.push(
+      await cachedEntry(env, `metro:firstlast:${railSystem}`, 24 * 60 * 60, async () =>
+        asArray(await tdxGet(env, `/v2/Rail/Metro/FirstLastTimetable/${railSystem}`)),
+      ),
+    );
+  });
+  const data = entries
+    .flatMap((entry) => entry.value)
+    .filter((item) => zhText(item.StationName) === stationName)
+    .filter((item) => item.FirstTrainTime && item.LastTrainTime)
+    .map((item) => ({
+      line_id: String(item.LineID ?? item.LineNo ?? ""),
+      destination: zhText(item.DestinationStationName) || String(item.TripHeadSign ?? ""),
+      days: serviceDayLabel(item.ServiceDay),
+      first: String(item.FirstTrainTime),
+      last: String(item.LastTrainTime),
+    }));
+  return { data, meta: metaFromEntries(entries) };
 }
 
 /** 指定座標附近的真實捷運站，同一站名（多線交會）合併成一筆。 */
