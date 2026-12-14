@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetBusStoreCheck, etaStatus, statusFromEta, pickSoonest } from "../src/bus";
 import { cachedEntry, clearMemoryCache } from "../src/cache";
+import snapshot from "../src/data/parking-lots.json";
 import type { Env } from "../src/env";
 import worker from "../src/index";
 import { planRoute, splitKnownSpur, statusFromLiveboardEntry, type MetroLine, loadLines } from "../src/metro";
@@ -452,5 +453,49 @@ describe("限流與監控紀錄", () => {
     expect(logPath("https://x/api/basic/v2/Bus/EstimatedTimeOfArrival/City/Taipei/307")).toBe(
       "/v2/Bus/EstimatedTimeOfArrival/City/Taipei/:route",
     );
+  });
+});
+
+describe("停車場（開放資料清單）", () => {
+  const near = (city: string) => snapshot.lots.find((lot) => lot.city === city)!;
+  const url = (lot: { lat: number; lng: number }) =>
+    `/api/parking/nearby?lat=${lot.lat}&lng=${lot.lng}`;
+  type Lot = { id: string; available_spaces: number | null; total_spaces: number; status: string };
+
+  it("臺北市車位數來自 TDX，不再向 TDX 查清單", async () => {
+    const lot = near("Taipei");
+    const paths: string[] = [];
+    stubTdx((u) => {
+      paths.push(u.pathname);
+      return Response.json({ ParkingAvailabilities: [{ CarParkID: lot.id, AvailableSpaces: 7 }] });
+    });
+    const data = (await (await get(url(lot))).json()) as Lot[];
+    expect(data.find((l) => l.id === lot.id)).toMatchObject({
+      available_spaces: 7,
+      total_spaces: lot.total,
+      status: "正常",
+    });
+    expect(paths.some((p) => p.includes("/CarPark/"))).toBe(false);
+  });
+
+  it("新北市車位數來自市府資料，負值視為沒有資料", async () => {
+    const lot = near("NewTaipei");
+    stubTdx((u) =>
+      u.hostname === "data.ntpc.gov.tw"
+        ? Response.json([{ ID: lot.id, AVAILABLECAR: "-9" }])
+        : Response.json({ ParkingAvailabilities: [] }),
+    );
+    const data = (await (await get(url(lot))).json()) as Lot[];
+    expect(data.find((l) => l.id === lot.id)).toMatchObject({
+      available_spaces: null,
+      status: "無即時資料",
+    });
+  });
+
+  it("車位查詢失敗時仍列出停車場", async () => {
+    stubTdx(() => new Response("busy", { status: 429 }));
+    const response = await get(url(near("Taipei")));
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as Lot[]).length).toBeGreaterThan(0);
   });
 });

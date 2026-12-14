@@ -130,10 +130,7 @@ const current = computed(() => {
       loading: parkingStore.loading,
       error: parkingStore.error,
       queried: parkingStore.lastQuery !== null,
-      // 完全沒有資料時不能斷定附近沒有停車場：TDX 的雙北停車場清單目前是空的
-      empty: parkingStore.lots.length
-        ? "附近沒有符合條件的停車場"
-        : "目前查不到停車場資料，資料來源可能未提供，不代表附近沒有停車場"
+      empty: "800 公尺內沒有符合條件的停車場（目前只收錄臺北市、新北市）"
     };
   }
   return {

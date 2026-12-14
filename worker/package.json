@@ -12,6 +12,7 @@
     "db:init": "wrangler d1 execute movego --remote --file=schema.sql",
     "db:init:local": "wrangler d1 execute movego --local --file=schema.sql",
     "sync:bus": "node scripts/sync-bus.mjs",
+    "sync:parking": "node scripts/build-parking.mjs",
     "db:sync:bus": "wrangler d1 execute movego --remote --file=.generated/bus.sql",
     "db:sync:bus:local": "wrangler d1 execute movego --local --file=.generated/bus.sql"
   },

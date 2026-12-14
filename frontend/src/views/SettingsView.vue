@@ -266,6 +266,10 @@ async function run(action: (typeof actions)[number]) {
         <summary>資料來源</summary>
         <ul>
           <li>交通資料：交通部 TDX 運輸資料流通服務</li>
+          <li>
+            停車場：臺北市停車管理工程處、新北市政府交通局開放資料（政府資料開放授權條款第 1
+            版）
+          </li>
           <li>地圖：© OpenStreetMap 貢獻者</li>
         </ul>
       </details>
