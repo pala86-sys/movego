@@ -46,7 +46,7 @@ watch(() => props.name, load);
         action="重試"
         @action="load"
       />
-      <StateBlock v-else-if="entries.length === 0" icon="metro" message="目前無列車進站資訊" />
+      <StateBlock v-else-if="entries.length === 0" icon="metro" message="目前沒有即將進站的列車。看板只列出快到站的班次，請稍後重新整理" />
       <ul v-else class="list">
         <li v-for="(entry, index) in entries" :key="index">
           <div class="list-item">
