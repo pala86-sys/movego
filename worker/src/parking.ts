@@ -94,7 +94,10 @@ export async function getNearbyParkingLots(env: Env, lat: number, lng: number) {
 
   const data = nearby.map(({ city: _city, total, ...lot }) => {
     const [status, liveTotal, available] = statusFromAvailability(availabilityById.get(lot.id));
-    return { ...lot, total_spaces: liveTotal ?? total, available_spaces: available, status };
+    const capacity = liveTotal ?? total;
+    // 總車位數比剩餘數還小代表登記資料過時，不顯示總數
+    const total_spaces = available !== null && available > capacity ? null : capacity;
+    return { ...lot, total_spaces, available_spaces: available, status };
   });
   return { data, meta: metaFromEntries(entries) };
 }

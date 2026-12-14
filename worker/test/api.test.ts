@@ -492,6 +492,16 @@ describe("停車場（開放資料清單）", () => {
     });
   });
 
+  it("剩餘數超過登記總數時不顯示總數", async () => {
+    const lot = near("NewTaipei");
+    stubTdx(() => Response.json([{ ID: lot.id, AVAILABLECAR: String(lot.total + 1) }]));
+    const data = (await (await get(url(lot))).json()) as Lot[];
+    expect(data.find((l) => l.id === lot.id)).toMatchObject({
+      total_spaces: null,
+      available_spaces: lot.total + 1,
+    });
+  });
+
   it("車位查詢失敗時仍列出停車場", async () => {
     stubTdx(() => new Response("busy", { status: 429 }));
     const response = await get(url(near("Taipei")));
