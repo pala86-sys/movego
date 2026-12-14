@@ -8,6 +8,7 @@
 | 前端 lint、建置、測試（含舊資料遷移） | 通過；33 通過 |
 
 - 瀏覽器（本機 `wrangler dev`）：CSP 下各頁可用、地圖圖磚載入、未見違規事件；更新提示 → 重新載入 → 收藏保留。
+- 套件更新（`npm audit fix`）後重跑：Worker 50、前端 33 通過，建置與瀏覽器基本操作正常。
 - 未執行：Lighthouse、Playwright、實機、iOS Safari、正式環境。
 
 ## 2026-12-14 Phase 5

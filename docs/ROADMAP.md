@@ -90,7 +90,9 @@
 - [x] 簡易監控、成本評估、舊資料遷移測試
 - [x] [部署與回滾](DEPLOY.md)、[交付報告](FINAL_REPORT.md)
 - [ ] 部署（需擁有者確認）
-- [ ] 正式金鑰驗證、Lighthouse、實機與 iOS 測試、相依套件更新
+- [ ] 正式金鑰驗證、Lighthouse、實機與 iOS 測試
+- [x] `npm audit fix`（正式相依 0 警告）
+- [ ] 開發工具重大版本升級（vitest、vue-tsc）
 
 ## 技術決策
 
