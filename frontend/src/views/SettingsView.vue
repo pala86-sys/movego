@@ -240,7 +240,7 @@ async function run(action: (typeof actions)[number]) {
           <li>資料過期、無資料與示範資料會明確標示</li>
           <li>全站搜尋、我的通勤、收藏排序與備份</li>
           <li>公車前景到站提醒、捷運首末班車、首頁個人化</li>
-          <li>台鐵與高鐵時刻查詢、交通公告</li>
+          <li>台鐵與高鐵時刻查詢、出門時間建議</li>
         </ul>
       </details>
       <details>

@@ -1,13 +1,5 @@
 import { apiGet, apiGetWithMeta } from "@/api/client";
-import type {
-  Alert,
-  AlertType,
-  BoardEntry,
-  RailStation,
-  RailStop,
-  RailSystem,
-  RailTrip
-} from "@/utils/rail";
+import type { BoardEntry, RailStation, RailStop, RailSystem, RailTrip } from "@/utils/rail";
 
 const stationCache = new Map<RailSystem, Promise<RailStation[]>>();
 
@@ -36,9 +28,4 @@ export function fetchRailTrain(system: RailSystem, no: string, date: string) {
 
 export function fetchTraBoard(station: string) {
   return apiGetWithMeta<BoardEntry[]>(`/rail/tra/board?station=${encodeURIComponent(station)}`);
-}
-
-export function fetchAlerts(types: AlertType[] = []) {
-  const query = types.length ? `?types=${types.join(",")}` : "";
-  return apiGetWithMeta<{ alerts: Alert[]; unavailable: string[] }>(`/alerts${query}`);
 }

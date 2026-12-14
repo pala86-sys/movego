@@ -379,9 +379,6 @@ onMounted(async () => {
       <a :href="TICKET_URLS[system]" target="_blank" rel="noopener noreferrer">
         {{ RAIL_LABELS[system] }}官方購票網站</a
       >。
-      <router-link :to="{ path: '/alerts', query: { type: system } }">
-        查看{{ RAIL_LABELS[system] }}公告
-      </router-link>
     </p>
   </div>
 </template>

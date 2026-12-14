@@ -1,7 +1,6 @@
 /** Cloudflare Worker 進入點：/api/* 由這裡處理，其餘請求交給靜態資源（前端 PWA）。
  *
  * 只負責 HTTP 進出（路由、參數驗證、錯誤碼），商業邏輯全在各 service 模組。 */
-import { ALERT_TYPES, getAlerts, type AlertType } from "./alerts";
 import { getNearbyBikeStations } from "./bike";
 import { BusDataNotReady, getRouteDetail, searchRoutes } from "./bus";
 import { tdxEnabled, type Env } from "./env";
@@ -98,9 +97,9 @@ function requireText(params: URLSearchParams, name: string): string {
   return value;
 }
 
-/** 鐵路與公告需要 TDX；可用環境變數 RAIL_ENABLED／ALERTS_ENABLED="false" 關閉以節省額度。 */
-function requireFeature(env: Env, flag: "RAIL_ENABLED" | "ALERTS_ENABLED") {
-  if (!tdxEnabled(env) || env[flag] === "false") {
+/** 鐵路需要 TDX；可用環境變數 RAIL_ENABLED="false" 關閉以節省額度。 */
+function requireRail(env: Env) {
+  if (!tdxEnabled(env) || env.RAIL_ENABLED === "false") {
     throw new HttpError(503, "此功能需要 TDX 資料，目前未啟用", "FEATURE_DISABLED");
   }
 }
@@ -118,7 +117,7 @@ async function requireStation(env: Env, system: RailSystem, params: URLSearchPar
 }
 
 async function rail(env: Env, system: RailSystem, action: string, p: URLSearchParams) {
-  requireFeature(env, "RAIL_ENABLED");
+  requireRail(env);
   if (action === "stations") return reply(await getStations(env, system));
   if (action === "timetable") {
     const date = requireDate(p);
@@ -186,16 +185,6 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
         throw notFound("查無此捷運站");
       }
       return reply((await getFirstLastTrains(env, station))!);
-    }
-
-    case "/api/alerts": {
-      requireFeature(env, "ALERTS_ENABLED");
-      const asked = text(p, "types").split(",").filter(Boolean);
-      if (asked.some((t) => !(ALERT_TYPES as readonly string[]).includes(t))) {
-        throw invalid("未知的公告類型");
-      }
-      const types = asked.length ? ([...new Set(asked)] as AlertType[]) : [...ALERT_TYPES];
-      return reply(await getAlerts(env, types));
     }
 
     case "/api/bus/search":

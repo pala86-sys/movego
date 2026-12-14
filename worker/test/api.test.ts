@@ -338,7 +338,7 @@ describe("首末班車", () => {
   });
 });
 
-describe("台鐵、高鐵與公告", () => {
+describe("台鐵與高鐵", () => {
   beforeEach(() => {
     clearMemoryCache();
     resetCooldown();
@@ -421,43 +421,5 @@ describe("台鐵、高鐵與公告", () => {
     for (const e of [env({ USE_TDX: "false" }), env({ RAIL_ENABLED: "false" })]) {
       expect((await get("/api/rail/tra/stations", e)).status).toBe(503);
     }
-    expect((await get("/api/alerts", env({ ALERTS_ENABLED: "false" }))).status).toBe(503);
-  });
-
-  it("公告略過正常營運與已結束的項目，部分來源失敗仍回其他來源", async () => {
-    stubTdx((url) => {
-      if (url.pathname.includes("/Bus/Alert/City/Taipei")) {
-        return Response.json([
-          {
-            AlertID: "1",
-            Title: "改道",
-            Status: 2,
-            Description: "<b>道路施工</b>",
-            EndTime: "2026-12-20T00:00:00+08:00",
-            AlertURL: "javascript:alert(1)",
-            Scope: { Routes: [{ RouteName: name("307") }] },
-          },
-          { AlertID: "2", Title: "過期", Status: 2, EndTime: "2026-12-01T00:00:00+08:00" },
-          { AlertID: "3", Title: "正常營運", Status: 1 },
-        ]);
-      }
-      return new Response("", { status: 500 });
-    });
-    const body = (await (await get("/api/alerts?types=bus")).json()) as {
-      alerts: unknown[];
-      unavailable: string[];
-    };
-    expect(body.alerts).toMatchObject([
-      { title: "改道", description: "道路施工", affected: ["307"], url: "https://pto.gov.taipei" },
-    ]);
-    expect(body.alerts).toHaveLength(1);
-    expect(body.unavailable).toEqual(["新北市公車"]);
-  });
-
-  it("高鐵 Status 空字串視為正常", async () => {
-    stubTdx(() => Response.json([{ Title: "全線營運正常", Status: "" }]));
-    const body = (await (await get("/api/alerts?types=thsr")).json()) as { alerts: unknown[] };
-    expect(body.alerts).toEqual([]);
   });
 });
-
