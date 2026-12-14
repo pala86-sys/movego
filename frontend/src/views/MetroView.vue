@@ -18,6 +18,7 @@ import {
 } from "@/composables/useCustomRouteStats";
 import { useCustomRoutesStore } from "@/stores/customRoutes";
 import { useFavoritesStore } from "@/stores/favorites";
+import { useHomePrefsStore } from "@/stores/homePrefs";
 import { useMetroStore } from "@/stores/metro";
 import { useRecentQueriesStore } from "@/stores/recentQueries";
 import { useSettingsStore } from "@/stores/settings";
@@ -29,6 +30,7 @@ const recentStore = useRecentQueriesStore();
 const favoritesStore = useFavoritesStore();
 const customRoutesStore = useCustomRoutesStore();
 const settings = useSettingsStore();
+const prefs = useHomePrefsStore();
 
 const fromInput = ref("");
 const toInput = ref("");
@@ -95,9 +97,10 @@ const timeline = computed<TimelineLeg[]>(() => {
   }));
 });
 
-// 快速選站：收藏優先，其次最近查詢
+// 快速選站：住家與公司、收藏、最近查詢
 const quickStations = computed(() => {
   const names = [
+    ...[prefs.homeStation, prefs.workStation].filter(Boolean),
     ...favoritesStore.byType("metro-station").map((f) => f.key),
     ...recentStore.items
       .filter((r) => r.type === "metro-station")

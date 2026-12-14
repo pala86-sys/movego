@@ -493,6 +493,55 @@ export async function getLiveboard(
   };
 }
 
+/** TDX 的營運日描述；欄位缺漏時回空字串，不自行推測。 */
+export function serviceDayLabel(day: Json | string | null | undefined): string {
+  if (!day) return "";
+  if (typeof day === "string") return day;
+  if (day.ServiceTag) return String(day.ServiceTag);
+  const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"].every((d) => day[d]);
+  const weekend = !!(day.Saturday && day.Sunday);
+  if (weekdays && weekend) return "每日";
+  if (weekdays) return "平日";
+  if (weekend) return "假日";
+  return "";
+}
+
+export interface FirstLastTrain {
+  line_id: string;
+  destination: string;
+  days: string;
+  first: string;
+  last: string;
+}
+
+/** 指定站名的首末班車（TDX 公告時刻）；未啟用 TDX 時回傳 null。整個系統一次抓回快取一天。 */
+export async function getFirstLastTrains(
+  env: Env,
+  stationName: string,
+): Promise<Result<FirstLastTrain[]> | null> {
+  if (!tdxEnabled(env)) return null;
+  const entries: Awaited<ReturnType<typeof cachedEntry<Json[]>>>[] = [];
+  await eachRailSystem(async (railSystem) => {
+    entries.push(
+      await cachedEntry(env, `metro:firstlast:${railSystem}`, 24 * 60 * 60, async () =>
+        asArray(await tdxGet(env, `/v2/Rail/Metro/FirstLastTimetable/${railSystem}`)),
+      ),
+    );
+  });
+  const data = entries
+    .flatMap((entry) => entry.value)
+    .filter((item) => zhText(item.StationName) === stationName)
+    .filter((item) => item.FirstTrainTime && item.LastTrainTime)
+    .map((item) => ({
+      line_id: String(item.LineID ?? item.LineNo ?? ""),
+      destination: zhText(item.DestinationStationName) || String(item.TripHeadSign ?? ""),
+      days: serviceDayLabel(item.ServiceDay),
+      first: String(item.FirstTrainTime),
+      last: String(item.LastTrainTime),
+    }));
+  return { data, meta: metaFromEntries(entries) };
+}
+
 /** 指定座標附近的真實捷運站，同一站名（多線交會）合併成一筆。 */
 export async function fetchNearbyStationsTdx(
   env: Env,

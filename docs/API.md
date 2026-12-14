@@ -9,6 +9,7 @@
 | `/api/health` | — | `{status, use_tdx}` | — |
 | `/api/metro/lines` | — | 路線與車站 | TDX `Rail/Metro/StationOfLine/{TRTC,NTMC}`（快取 6 小時） |
 | `/api/metro/stations/search` | `keyword` | 站名搜尋 | 同上 |
+| `/api/metro/first-last` | `station` | 首末班車（`line_id`、`destination`、`days`、`first`、`last`）；需 TDX，整系統快取 24 小時 | TDX `Rail/Metro/FirstLastTimetable` |
 | `/api/metro/route` | `from`、`to` | 路線規劃（每段含 `stations`、`direction`）；時間為估算（每站 2 分、轉乘 4 分） | 同上 |
 | `/api/metro/liveboard` | `station`（須為存在的站名） | 即時看板 | TDX `Rail/Metro/LiveBoard`（快取 60 秒） |
 | `/api/bus/search` | `keyword`（空白回 `[]`，最多 100 筆） | 公車路線 | D1（`npm run sync:bus` 匯入） |

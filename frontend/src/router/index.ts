@@ -1,5 +1,6 @@
-import { createRouter, createWebHistory } from "vue-router";
+import { createRouter, createWebHistory, START_LOCATION } from "vue-router";
 
+import { useHomePrefsStore } from "@/stores/homePrefs";
 import { useSettingsStore } from "@/stores/settings";
 import type { FeatureFlags } from "@/types";
 
@@ -27,6 +28,17 @@ const router = createRouter({
       path: "/metro/station/:name",
       name: "metro-station-board",
       component: () => import("@/views/MetroStationBoardView.vue"),
+      props: true
+    },
+    {
+      path: "/commute/new",
+      name: "commute-new",
+      component: () => import("@/views/CommuteEditorView.vue")
+    },
+    {
+      path: "/commute/:id",
+      name: "commute-edit",
+      component: () => import("@/views/CommuteEditorView.vue"),
       props: true
     },
     {
@@ -59,8 +71,14 @@ const FEATURE_BY_PATH: { prefix: string; flag: keyof FeatureFlags }[] = [
   { prefix: "/custom-routes", flag: "customRoutes" }
 ];
 
-router.beforeEach((to) => {
+router.beforeEach((to, from) => {
   const { flags } = useSettingsStore();
+  // 開啟 App 時前往使用者設定的起始頁；之後點「首頁」仍回首頁
+  if (from === START_LOCATION && to.fullPath === "/") {
+    const { startPage } = useHomePrefsStore();
+    const target = FEATURE_BY_PATH.find((m) => m.prefix === startPage);
+    if (target && flags[target.flag]) return { path: startPage };
+  }
   const match = FEATURE_BY_PATH.find(
     (m) => to.path === m.prefix || to.path.startsWith(m.prefix + "/")
   );

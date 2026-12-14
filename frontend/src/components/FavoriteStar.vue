@@ -10,6 +10,8 @@ const props = defineProps<{
   type: FavoriteType;
   itemKey: string;
   label: string;
+  /** YouBike／停車場：收藏時一併記下座標 */
+  at?: { lat: number; lng: number };
 }>();
 
 const favorites = useFavoritesStore();
@@ -17,7 +19,7 @@ const toast = useToastStore();
 const active = computed(() => favorites.isFavorite(props.type, props.itemKey));
 
 function onToggle() {
-  favorites.toggle(props.type, props.itemKey, props.label);
+  favorites.toggle(props.type, props.itemKey, props.label, props.at);
   toast.show(
     { message: active.value ? `已收藏 ${props.label}` : `已取消收藏 ${props.label}` },
     2500

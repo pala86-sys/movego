@@ -1,94 +1,88 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 
 import AppIcon from "@/components/AppIcon.vue";
+import CommuteCard from "@/components/CommuteCard.vue";
 import DataFreshness from "@/components/DataFreshness.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
 import StateBlock from "@/components/StateBlock.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
 import TopBar from "@/components/TopBar.vue";
-import { computeCustomRouteStats } from "@/composables/useCustomRouteStats";
+import UnifiedSearch from "@/components/UnifiedSearch.vue";
 import { useFreshness } from "@/composables/useFreshness";
+import { useCommutesStore } from "@/stores/commutes";
 import { useCustomRoutesStore } from "@/stores/customRoutes";
 import { useFavoritesStore } from "@/stores/favorites";
-import { useMetroStore } from "@/stores/metro";
+import { useHomePrefsStore, type HomeCardId, type ShortcutId } from "@/stores/homePrefs";
 import { useRecentQueriesStore } from "@/stores/recentQueries";
 import { useSettingsStore } from "@/stores/settings";
 import { useStopStore } from "@/stores/stop";
-import { debounce } from "@/utils/debounce";
+import { isActiveNow, sortCommutes } from "@/utils/commute";
 import { displayStatus } from "@/utils/freshness";
 import type { IconName } from "@/utils/icons";
-import { ITEM_ICONS, itemLocation } from "@/utils/navigation";
+import { ITEM_ICONS, itemLocation, parseBusStopKey } from "@/utils/navigation";
 
-const router = useRouter();
-const metroStore = useMetroStore();
 const settings = useSettingsStore();
+const prefs = useHomePrefsStore();
 const stopStore = useStopStore();
 const favoritesStore = useFavoritesStore();
 const recentStore = useRecentQueriesStore();
 const customRoutesStore = useCustomRoutesStore();
+const commutesStore = useCommutesStore();
 
-// ---------- 搜尋
-const keyword = ref("");
-const searched = ref(false);
-const searching = ref(false);
-
-// 站牌搜尋結果會連到站牌詳情（顯示公車路線），所以跟著「公車」開關走
-const visibleMetroResults = computed(() => (settings.flags.metro ? metroStore.stationResults : []));
-const visibleStopResults = computed(() => (settings.flags.bus ? stopStore.searchResults : []));
-
-const runSearch = debounce(async (value: string) => {
-  if (!value.trim()) {
-    searched.value = false;
-    return;
-  }
-  searching.value = true;
-  searched.value = true;
-  await Promise.all([
-    settings.flags.metro ? metroStore.searchStations(value) : Promise.resolve(),
-    settings.flags.bus ? stopStore.search(value) : Promise.resolve()
-  ]);
-  searching.value = false;
-}, 300);
-
-function goToStation(name: string) {
-  recentStore.add("metro-station", name, name);
-  router.push(itemLocation("metro-station", name));
-}
-
-function goToStop(name: string) {
-  recentStore.add("stop", name, name);
-  router.push(itemLocation("stop", name));
-}
+// ---------- 卡片顯示與順序
+const visibleCards = computed(() => {
+  const { flags } = settings;
+  const available: Record<HomeCardId, boolean> = {
+    shortcuts: true,
+    commute: true,
+    arrivals: flags.bus,
+    nearby: flags.nearby,
+    favorites: flags.favorites,
+    recent: true
+  };
+  return prefs.cards.filter((id) => available[id] && !prefs.hidden.includes(id));
+});
 
 // ---------- 快捷入口：只列出實際可用的功能
 const shortcuts = computed(() => {
-  const list: { to: string; label: string; icon: IconName }[] = [];
-  const flags = settings.flags;
-  if (flags.metro) list.push({ to: "/metro", label: "捷運", icon: "metro" });
-  if (flags.bus) list.push({ to: "/bus", label: "公車", icon: "bus" });
-  if (flags.nearby) {
-    list.push({ to: "/nearby", label: "附近站牌", icon: "nearby" });
-    if (flags.nearbyYoubike) list.push({ to: "/nearby?tab=bike", label: "YouBike", icon: "bike" });
-    if (flags.nearbyParking)
-      list.push({ to: "/nearby?tab=parking", label: "停車場", icon: "parking" });
-  }
-  return list;
+  const { flags } = settings;
+  const all: Record<ShortcutId, { to: string; label: string; icon: IconName; on: boolean }> = {
+    metro: { to: "/metro", label: "捷運", icon: "metro", on: flags.metro },
+    bus: { to: "/bus", label: "公車", icon: "bus", on: flags.bus },
+    nearby: { to: "/nearby", label: "附近站牌", icon: "nearby", on: flags.nearby },
+    bike: {
+      to: "/nearby?tab=bike",
+      label: "YouBike",
+      icon: "bike",
+      on: flags.nearby && flags.nearbyYoubike
+    },
+    parking: {
+      to: "/nearby?tab=parking",
+      label: "停車場",
+      icon: "parking",
+      on: flags.nearby && flags.nearbyParking
+    }
+  };
+  return prefs.shortcuts.map((id) => all[id]).filter((item) => item.on);
 });
 
-// ---------- 我的通勤
-const commutes = computed(() => customRoutesStore.items.slice(0, 3));
-const commuteMinutes = (id: string) => {
-  const item = customRoutesStore.byId(id);
-  if (!item || !metroStore.lines.length) return null;
-  return computeCustomRouteStats(item.legs, metroStore.lines).estimatedMinutes;
-};
-
-// ---------- 收藏站牌即時資訊：只查最新收藏的一站，控制 TDX 額度
-const favoriteStop = computed(() =>
-  settings.flags.bus ? (favoritesStore.byType("stop")[0]?.key ?? null) : null
+// ---------- 我的通勤：目前時段的排最前面
+const now = ref(new Date());
+let clock: ReturnType<typeof setInterval> | undefined;
+const commutes = computed(() => sortCommutes(commutesStore.items, now.value).slice(0, 4));
+const customRoutes = computed(() =>
+  settings.flags.customRoutes ? customRoutesStore.items.slice(0, 3) : []
 );
+
+// ---------- 收藏站牌即時資訊：只查一站，控制 TDX 額度
+const favoriteStop = computed(() => {
+  if (!visibleCards.value.includes("arrivals")) return null;
+  const stop = favoritesStore.byType("stop")[0];
+  if (stop) return stop.key;
+  const busStop = favoritesStore.byType("bus-stop")[0];
+  return busStop ? parseBusStopKey(busStop.key).stop : null;
+});
 const loadFavoriteStop = () => {
   if (favoriteStop.value) stopStore.loadArrivals(favoriteStop.value);
 };
@@ -97,13 +91,18 @@ const arrivals = computed(() =>
   stopStore.arrivals?.stop_name === favoriteStop.value ? stopStore.arrivals : null
 );
 
-const favoritePreview = computed(() => favoritesStore.items.slice(0, 6));
+const favoritePreview = computed(() =>
+  [...favoritesStore.items]
+    .sort((a, b) => (a.order ?? -a.addedAt) - (b.order ?? -b.addedAt))
+    .slice(0, 6)
+);
 const recentPreview = computed(() => recentStore.items.slice(0, 6));
 
 onMounted(() => {
-  if (customRoutesStore.items.length) metroStore.loadLines();
+  clock = setInterval(() => (now.value = new Date()), 60_000);
   loadFavoriteStop();
 });
+onUnmounted(() => clearInterval(clock));
 watch(favoriteStop, loadFavoriteStop);
 </script>
 
@@ -115,71 +114,47 @@ watch(favoriteStop, loadFavoriteStop);
       </router-link>
     </TopBar>
 
-    <label class="search">
-      <AppIcon name="search" />
-      <span class="visually-hidden">搜尋捷運站或站牌</span>
-      <input
-        v-model="keyword"
-        class="input"
-        type="search"
-        inputmode="search"
-        placeholder="搜尋捷運站、站牌名稱"
-        @input="runSearch(keyword)"
-      />
-    </label>
+    <UnifiedSearch />
 
-    <div v-if="searched" class="card results" aria-live="polite">
-      <SkeletonList v-if="searching" />
-      <StateBlock
-        v-else-if="visibleMetroResults.length === 0 && visibleStopResults.length === 0"
-        :tone="stopStore.error ? 'error' : 'empty'"
-        :message="stopStore.error ?? '找不到符合的捷運站或站牌'"
-      />
-      <ul v-else class="list">
-        <li v-for="item in visibleMetroResults" :key="'m-' + item.name">
-          <button type="button" class="list-item" @click="goToStation(item.name)">
-            <span class="item-main"><AppIcon name="metro" />{{ item.name }}</span>
-            <span class="muted">捷運站</span>
-          </button>
-        </li>
-        <li v-for="item in visibleStopResults" :key="'s-' + item.stop_name">
-          <button type="button" class="list-item" @click="goToStop(item.stop_name)">
-            <span class="item-main"><AppIcon name="nearby" />{{ item.stop_name }}</span>
-            <span class="muted">公車站牌</span>
-          </button>
-        </li>
-      </ul>
-    </div>
+    <div class="cards">
+      <template v-for="id in visibleCards" :key="id">
+        <nav v-if="id === 'shortcuts'" class="shortcuts wide" aria-label="交通工具">
+          <router-link v-for="item in shortcuts" :key="item.to" :to="item.to" class="shortcut">
+            <AppIcon :name="item.icon" :size="26" />
+            <span>{{ item.label }}</span>
+          </router-link>
+        </nav>
 
-    <nav v-if="shortcuts.length" class="shortcuts" aria-label="交通工具">
-      <router-link v-for="item in shortcuts" :key="item.to" :to="item.to" class="shortcut">
-        <AppIcon :name="item.icon" :size="26" />
-        <span>{{ item.label }}</span>
-      </router-link>
-    </nav>
-
-    <div class="split">
-      <div>
-        <section v-if="settings.flags.customRoutes">
+        <section v-else-if="id === 'commute'">
           <h2 class="section-title">我的通勤</h2>
           <div class="card">
             <ul v-if="commutes.length" class="list">
               <li v-for="item in commutes" :key="item.id">
-                <router-link class="list-item" :to="'/custom-routes/' + item.id">
-                  <span class="item-main"><AppIcon name="route" />{{ item.name }}</span>
-                  <span v-if="commuteMinutes(item.id)" class="muted">
-                    預估 {{ commuteMinutes(item.id) }} 分
-                  </span>
-                </router-link>
+                <CommuteCard :commute="item" :active="isActiveNow(item, now)" />
               </li>
             </ul>
-            <StateBlock v-else icon="route" message="把常走的捷運走法存起來，一打開就看得到">
-              <router-link class="btn btn-outline" to="/custom-routes/new">新增路線</router-link>
-            </StateBlock>
+            <template v-else>
+              <ul v-if="customRoutes.length" class="list">
+                <li v-for="item in customRoutes" :key="item.id">
+                  <router-link class="list-item" :to="'/custom-routes/' + item.id">
+                    <span class="item-main"><AppIcon name="route" />{{ item.name }}</span>
+                    <AppIcon name="forward" />
+                  </router-link>
+                </li>
+              </ul>
+              <StateBlock
+                v-else
+                icon="briefcase"
+                message="設定上班、回家路線，會依時段排在最前面"
+              />
+              <router-link class="btn btn-outline btn-block" to="/commute/new">
+                <AppIcon name="plus" :size="20" />新增通勤
+              </router-link>
+            </template>
           </div>
         </section>
 
-        <section v-if="settings.flags.bus">
+        <section v-else-if="id === 'arrivals'">
           <h2 class="section-title">收藏站牌到站</h2>
           <div class="card">
             <template v-if="favoriteStop">
@@ -221,10 +196,8 @@ watch(favoriteStop, loadFavoriteStop);
             <StateBlock v-else icon="star" message="收藏站牌後，這裡會顯示它的到站資訊" />
           </div>
         </section>
-      </div>
 
-      <div>
-        <section v-if="settings.flags.nearby">
+        <section v-else-if="id === 'nearby'">
           <h2 class="section-title">附近交通</h2>
           <div class="card">
             <router-link class="list-item" to="/nearby">
@@ -240,7 +213,7 @@ watch(favoriteStop, loadFavoriteStop);
           </div>
         </section>
 
-        <section v-if="settings.flags.favorites">
+        <section v-else-if="id === 'favorites'">
           <h2 class="section-title">常用收藏</h2>
           <div class="card">
             <StateBlock
@@ -250,9 +223,14 @@ watch(favoriteStop, loadFavoriteStop);
             />
             <ul v-else class="list">
               <li v-for="item in favoritePreview" :key="item.type + item.key">
-                <router-link class="list-item" :to="itemLocation(item.type, item.key)">
+                <router-link
+                  class="list-item"
+                  :to="
+                    itemLocation(item.type, item.key, undefined, { lat: item.lat, lng: item.lng })
+                  "
+                >
                   <span class="item-main">
-                    <AppIcon :name="ITEM_ICONS[item.type]" />{{ item.label }}
+                    <AppIcon :name="ITEM_ICONS[item.type]" />{{ item.customName || item.label }}
                   </span>
                   <AppIcon name="forward" />
                 </router-link>
@@ -264,7 +242,7 @@ watch(favoriteStop, loadFavoriteStop);
           </div>
         </section>
 
-        <section>
+        <section v-else>
           <h2 class="section-title">最近查詢</h2>
           <div class="card">
             <StateBlock v-if="!recentPreview.length" icon="clock" message="尚無查詢紀錄" />
@@ -272,7 +250,12 @@ watch(favoriteStop, loadFavoriteStop);
               <li v-for="item in recentPreview" :key="item.type + item.key">
                 <router-link
                   class="list-item"
-                  :to="itemLocation(item.type, item.key, item.fromKey)"
+                  :to="
+                    itemLocation(item.type, item.key, item.fromKey, {
+                      direction: item.direction,
+                      stop: item.stop
+                    })
+                  "
                 >
                   <span class="item-main">
                     <AppIcon :name="ITEM_ICONS[item.type]" />{{ item.label }}
@@ -283,32 +266,44 @@ watch(favoriteStop, loadFavoriteStop);
             </ul>
           </div>
         </section>
-      </div>
+      </template>
     </div>
+
+    <router-link class="link" to="/settings">調整首頁卡片（在設定頁）</router-link>
   </div>
 </template>
 
 <style scoped>
-.search {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--color-text-muted);
-}
-
-.search .input {
-  flex: 1;
-}
-
-.results {
+.cards {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: var(--space-5);
+  align-items: start;
   margin-top: var(--space-2);
+}
+
+.cards > * {
+  min-width: 0;
+}
+
+.cards .section-title {
+  margin-top: var(--space-3);
+}
+
+@media (min-width: 768px) {
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wide {
+    grid-column: 1 / -1;
+  }
 }
 
 .shortcuts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
   gap: var(--space-2);
-  margin: var(--space-4) 0;
+  margin-top: var(--space-3);
 }
 
 .shortcut {

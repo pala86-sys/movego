@@ -5,7 +5,7 @@ import { getNearbyBikeStations } from "./bike";
 import { BusDataNotReady, getRouteDetail, searchRoutes } from "./bus";
 import { tdxEnabled, type Env } from "./env";
 import { demoMeta, metaHeaders, type Meta } from "./meta";
-import { getLiveboard, loadLines, planRoute, searchStationsIn } from "./metro";
+import { getFirstLastTrains, getLiveboard, loadLines, planRoute, searchStationsIn } from "./metro";
 import { getNearbyParkingLots } from "./parking";
 import { getNearbyStops, getStopArrivals, searchStop } from "./stop";
 import { TDXError } from "./tdx";
@@ -123,6 +123,16 @@ async function route(request: Request, env: Env, url: URL): Promise<Response> {
         throw notFound("查無此捷運站");
       }
       return reply((await getLiveboard(env, station))!);
+    }
+
+    case "/api/metro/first-last": {
+      const station = requireText(p, "station");
+      if (!tdxEnabled(env)) throw tdxRequired();
+      const lines = await loadLines(env);
+      if (!lines.some((l) => l.stations.some((s) => s.name === station))) {
+        throw notFound("查無此捷運站");
+      }
+      return reply((await getFirstLastTrains(env, station))!);
     }
 
     case "/api/bus/search":

@@ -1,12 +1,18 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 
+import BackupPanel from "@/components/BackupPanel.vue";
+import HomeSettings from "@/components/HomeSettings.vue";
 import SegmentedControl from "@/components/SegmentedControl.vue";
 import TopBar from "@/components/TopBar.vue";
 import { useTheme, type TextSize, type ThemePreference } from "@/composables/useTheme";
+import { useCommutesStore } from "@/stores/commutes";
 import { useCustomRoutesStore } from "@/stores/customRoutes";
 import { useFavoritesStore } from "@/stores/favorites";
+import { useHomePrefsStore } from "@/stores/homePrefs";
 import { useRecentQueriesStore } from "@/stores/recentQueries";
+import { useRecentSearchesStore } from "@/stores/recentSearches";
+import { useRemindersStore } from "@/stores/reminders";
 import { useSettingsStore } from "@/stores/settings";
 import { useToastStore } from "@/stores/toast";
 import type { FeatureFlags } from "@/types";
@@ -16,6 +22,10 @@ const recentStore = useRecentQueriesStore();
 const favoritesStore = useFavoritesStore();
 const customRoutesStore = useCustomRoutesStore();
 const toast = useToastStore();
+const commutesStore = useCommutesStore();
+const homePrefs = useHomePrefsStore();
+const searchesStore = useRecentSearchesStore();
+const remindersStore = useRemindersStore();
 const { appearance, setPreference, setAppearance } = useTheme();
 
 const version = __APP_VERSION__;
@@ -67,7 +77,7 @@ const actions: { id: Action; label: string; impact: string; done: string }[] = [
   {
     id: "recent",
     label: "清除最近查詢",
-    impact: "首頁的查詢紀錄會清空；收藏與自訂路線不受影響。",
+    impact: "最近查詢與搜尋紀錄會清空；收藏與通勤不受影響。",
     done: "已清除最近查詢"
   },
   {
@@ -79,13 +89,13 @@ const actions: { id: Action; label: string; impact: string; done: string }[] = [
   {
     id: "reset",
     label: "重設設定",
-    impact: "功能開關與外觀恢復預設；收藏、自訂路線與查詢紀錄保留。",
+    impact: "功能開關、外觀與首頁版面恢復預設；收藏、通勤與查詢紀錄保留。",
     done: "設定已恢復預設"
   },
   {
     id: "all",
     label: "清除所有個人資料",
-    impact: "收藏、自訂路線、查詢紀錄與設定全部刪除，無法復原。",
+    impact: "收藏、通勤、自訂路線、住家與公司車站、查詢紀錄與設定全部刪除，無法復原。",
     done: "已清除所有個人資料"
   }
 ];
@@ -107,13 +117,21 @@ function resetSettings() {
 
 async function run(action: (typeof actions)[number]) {
   pending.value = null;
-  if (action.id === "recent") recentStore.clear();
-  else if (action.id === "cache") await clearCache();
-  else if (action.id === "reset") resetSettings();
-  else {
+  if (action.id === "recent") {
+    recentStore.clear();
+    searchesStore.clear();
+  } else if (action.id === "cache") await clearCache();
+  else if (action.id === "reset") {
+    resetSettings();
+    homePrefs.resetLayout();
+  } else {
     recentStore.clear();
     favoritesStore.clear();
     customRoutesStore.clear();
+    searchesStore.clear();
+    commutesStore.clear();
+    remindersStore.clear();
+    homePrefs.clear();
     resetSettings();
   }
   toast.show({ message: action.done }, 3000);
@@ -184,6 +202,12 @@ async function run(action: (typeof actions)[number]) {
       </div>
     </template>
 
+    <h2 class="section-title">首頁個人化</h2>
+    <HomeSettings />
+
+    <h2 class="section-title">備份與還原</h2>
+    <div class="card"><BackupPanel /></div>
+
     <h2 class="section-title">資料管理</h2>
     <div class="card">
       <div v-for="action in actions" :key="action.id" class="data-row">
@@ -214,6 +238,8 @@ async function run(action: (typeof actions)[number]) {
           <li>捷運路線改為時間軸顯示，可展開中途站</li>
           <li>公車路線有固定網址，收藏可直接開啟</li>
           <li>資料過期、無資料與示範資料會明確標示</li>
+          <li>全站搜尋、我的通勤、收藏排序與備份</li>
+          <li>公車前景到站提醒、捷運首末班車、首頁個人化</li>
         </ul>
       </details>
       <details>
@@ -226,7 +252,7 @@ async function run(action: (typeof actions)[number]) {
       <details>
         <summary>隱私權說明</summary>
         <ul>
-          <li>收藏、自訂路線、查詢紀錄與設定只存在你的裝置上，不需要帳號。</li>
+          <li>收藏、通勤、住家與公司車站、查詢紀錄與設定只存在你的裝置上，不需要帳號。</li>
           <li>只有在你按下「定位」時才取得位置，不會持續追蹤。</li>
           <li>
             查詢附近交通時，座標會傳到本服務以查詢資料；伺服器紀錄可能包含請求網址中的座標，查詢結果會以約

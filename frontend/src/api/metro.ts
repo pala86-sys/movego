@@ -31,3 +31,15 @@ export function fetchMetroLiveboard(station: string) {
     `/metro/liveboard?station=${encodeURIComponent(station)}`
   );
 }
+
+export interface FirstLastTrain {
+  line_id: string;
+  destination: string;
+  days: string;
+  first: string;
+  last: string;
+}
+
+export function fetchFirstLastTrains(station: string): Promise<FirstLastTrain[]> {
+  return apiGet<FirstLastTrain[]>(`/metro/first-last?station=${encodeURIComponent(station)}`);
+}

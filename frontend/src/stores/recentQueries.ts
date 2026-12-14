@@ -16,9 +16,15 @@ export const useRecentQueriesStore = defineStore("recentQueries", {
     )
   }),
   actions: {
-    add(type: FavoriteType, key: string, label: string, fromKey?: string) {
+    add(
+      type: FavoriteType,
+      key: string,
+      label: string,
+      fromKey?: string,
+      extra: Pick<RecentQuery, "direction" | "stop"> = {}
+    ) {
       const filtered = this.items.filter((item) => !(item.type === type && item.key === key));
-      filtered.unshift({ type, key, label, queriedAt: Date.now(), fromKey });
+      filtered.unshift({ type, key, label, queriedAt: Date.now(), fromKey, ...extra });
       this.items = filtered.slice(0, MAX_ITEMS);
       saveToStorage(STORAGE_KEY, this.items);
     },

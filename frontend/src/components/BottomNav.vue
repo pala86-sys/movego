@@ -27,7 +27,14 @@ const items = computed<NavItem[]>(() => [
     : []),
   ...(settings.flags.nearby ? [{ to: "/nearby", label: "附近", icon: "nearby" as const }] : []),
   ...(settings.flags.favorites
-    ? [{ to: "/favorites", label: "收藏", icon: "star" as const, also: ["/custom-routes"] }]
+    ? [
+        {
+          to: "/favorites",
+          label: "收藏",
+          icon: "star" as const,
+          also: ["/custom-routes", "/commute"]
+        }
+      ]
     : []),
   { to: "/settings", label: "設定", icon: "settings" }
 ]);

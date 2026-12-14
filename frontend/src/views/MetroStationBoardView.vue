@@ -3,6 +3,7 @@ import { computed, onMounted, watch } from "vue";
 
 import DataFreshness from "@/components/DataFreshness.vue";
 import FavoriteStar from "@/components/FavoriteStar.vue";
+import FirstLastTrains from "@/components/FirstLastTrains.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
 import StateBlock from "@/components/StateBlock.vue";
 import StatusBadge from "@/components/StatusBadge.vue";
@@ -55,6 +56,8 @@ watch(() => props.name, load);
       </ul>
     </div>
 
+    <FirstLastTrains :station="name" />
+
     <div class="actions">
       <router-link class="btn btn-outline" :to="{ path: '/metro', query: { from: name } }">
         從這裡出發
@@ -63,7 +66,7 @@ watch(() => props.name, load);
         到這裡
       </router-link>
     </div>
-    <p class="muted note">首末班車、出口與無障礙設施資料尚未提供。</p>
+    <p class="muted note">出口與無障礙設施資料尚未提供。</p>
   </div>
 </template>
 

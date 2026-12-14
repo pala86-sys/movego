@@ -29,7 +29,18 @@ export const ICON_PATHS = {
   plus: "M12 5v14M5 12h14",
   clock: "M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 3",
   alert: "M12 4l9 16H3zM12 10v4M12 17h.01",
-  inbox: "M4 13l2-8h12l2 8v6H4zM4 13h5l1 3h4l1-3h5"
+  inbox: "M4 13l2-8h12l2 8v6H4zM4 13h5l1 3h4l1-3h5",
+  bell: "M6 17V11a6 6 0 0112 0v6l2 2H4zM10 21h4",
+  briefcase: "M3 8h18v12H3zM9 8V5h6v3M3 13h18",
+  school: "M2 9l10-5 10 5-10 5zM6 11v5c3 3 9 3 12 0v-5M22 9v6",
+  heart: "M12 20S3 15 3 9a4.5 4.5 0 019-1 4.5 4.5 0 019 1c0 6-9 11-9 11z",
+  run: "M14 6a2 2 0 100-4 2 2 0 000 4zM7 11l4-3 3 2-2 5 4 3 1 4M12 15l-3 3H4M14 10l3 3h3",
+  up: "M5 15l7-7 7 7",
+  down: "M5 9l7 7 7-7",
+  grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
+  edit: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
+  download: "M12 3v12M7 10l5 5 5-5M4 21h16",
+  upload: "M12 15V3M7 8l5-5 5 5M4 21h16"
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;

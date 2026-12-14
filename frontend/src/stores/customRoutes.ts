@@ -42,6 +42,10 @@ export const useCustomRoutesStore = defineStore("customRoutes", {
       this.items.sort((a, b) => b.createdAt - a.createdAt);
       saveToStorage(STORAGE_KEY, this.items);
     },
+    replaceAll(items: CustomRoute[]) {
+      this.items = items;
+      saveToStorage(STORAGE_KEY, this.items);
+    },
     clear() {
       this.items = [];
       saveToStorage(STORAGE_KEY, this.items);

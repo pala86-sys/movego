@@ -283,3 +283,57 @@ describe("TDX 限流與授權", () => {
     expect(spy.mock.calls.filter(([u]) => String(u).includes("/token"))).toHaveLength(2);
   });
 });
+
+describe("首末班車", () => {
+  beforeEach(() => {
+    clearMemoryCache();
+    resetCooldown();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const station = { StationName: { Zh_tw: "台北車站" }, LineID: "R" };
+
+  it("只回指定車站、缺時間的資料略過，且整個系統只查一次", async () => {
+    const spy = stubTdx((url) => {
+      if (url.pathname.includes("StationOfLine")) {
+        return Response.json([
+          { LineID: "R", Stations: [{ Sequence: 1, StationName: { Zh_tw: "台北車站" } }] },
+        ]);
+      }
+      return Response.json([
+        {
+          ...station,
+          DestinationStationName: { Zh_tw: "淡水" },
+          ServiceDay: { ServiceTag: "平日" },
+          FirstTrainTime: "06:00",
+          LastTrainTime: "00:30",
+        },
+        { ...station, FirstTrainTime: "06:00" },
+        { StationName: { Zh_tw: "別站" }, FirstTrainTime: "06:00", LastTrainTime: "00:00" },
+      ]);
+    });
+    const path = `/api/metro/first-last?station=${encodeURIComponent("台北車站")}`;
+    const data = (await (await get(path)).json()) as unknown[];
+    // TRTC 與 NTMC 兩個假系統回同一份
+    expect(data[0]).toEqual({
+      line_id: "R",
+      destination: "淡水",
+      days: "平日",
+      first: "06:00",
+      last: "00:30",
+    });
+    expect(data).toHaveLength(2);
+    await get(path);
+    const calls = spy.mock.calls.filter(([u]) => String(u).includes("FirstLast"));
+    expect(calls).toHaveLength(2);
+  });
+
+  it("未啟用 TDX 時回 FEATURE_DISABLED，不給假時刻", async () => {
+    const res = await get(
+      `/api/metro/first-last?station=${encodeURIComponent("台北車站")}`,
+      env({ USE_TDX: "false" }),
+    );
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ errorCode: "FEATURE_DISABLED" });
+  });
+});

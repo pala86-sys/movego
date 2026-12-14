@@ -134,13 +134,22 @@ export interface FeatureFlags {
   nearbyYoubike: boolean;
 }
 
-export type FavoriteType = "metro-station" | "bus-route" | "stop";
+export type FavoriteType = "metro-station" | "bus-route" | "stop" | "bus-stop" | "bike" | "parking";
+
+export type BusDirectionKey = "outbound" | "inbound";
 
 export interface FavoriteItem {
   type: FavoriteType;
   key: string;
   label: string;
   addedAt: number;
+  /** 使用者自訂名稱 */
+  customName?: string;
+  /** 手動排序位置；沒有值的新項目排在最前面 */
+  order?: number;
+  /** YouBike／停車場收藏用來在地圖上定位 */
+  lat?: number;
+  lng?: number;
 }
 
 export interface RecentQuery {
@@ -150,6 +159,9 @@ export interface RecentQuery {
   queriedAt: number;
   /** 捷運路線查詢時的起點站名；只有 type 為 metro-station 且來自完整路線查詢時才會有值 */
   fromKey?: string;
+  /** 公車路線查詢時看的方向與站牌 */
+  direction?: BusDirectionKey;
+  stop?: string;
 }
 
 export interface TimelineLeg {

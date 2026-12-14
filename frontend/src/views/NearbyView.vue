@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 
 import AppIcon from "@/components/AppIcon.vue";
 import DataFreshness from "@/components/DataFreshness.vue";
+import FavoriteStar from "@/components/FavoriteStar.vue";
 import LeafletMap, { type MapMarker } from "@/components/LeafletMap.vue";
 import SegmentedControl from "@/components/SegmentedControl.vue";
 import SkeletonList from "@/components/SkeletonList.vue";
@@ -62,6 +63,21 @@ watch([() => locationStore.coords, tab], () => {
   load();
 });
 load();
+
+// 從收藏或搜尋點進來：移到該站點附近並選取它
+watch(
+  () => [route.query.id, route.query.lat, route.query.lng],
+  async ([id, lat, lng]) => {
+    if (typeof id !== "string") return;
+    const at = { lat: Number(lat), lng: Number(lng) };
+    if (lat && lng && Number.isFinite(at.lat) && Number.isFinite(at.lng)) {
+      locationStore.setArea(at, "收藏的站點附近");
+    }
+    await nextTick();
+    selectedId.value = id;
+  },
+  { immediate: true }
+);
 
 async function refresh() {
   if ((await load()) === false) toast.show({ message: "剛更新過，請稍後再試" }, 3000);
@@ -142,6 +158,16 @@ const markers = computed<MapMarker[]>(() => {
   const source = tab.value === "parking" ? lots.value : stations.value;
   return source.map((s) => ({ id: s.id, lat: s.lat, lng: s.lng, label: s.name, kind }));
 });
+
+watch(
+  () => current.value.items,
+  () => {
+    const id = route.query.id;
+    if (typeof id === "string" && current.value.items.some((item) => item.id === id)) {
+      selectFromMap(id);
+    }
+  }
+);
 
 async function selectFromMap(id: string) {
   selectedId.value = id;
@@ -313,6 +339,12 @@ const countClass = (count: number | null, low: number) => {
                   </span>
                 </span>
               </button>
+              <FavoriteStar
+                type="parking"
+                :item-key="lot.id"
+                :label="lot.name"
+                :at="{ lat: lot.lat, lng: lot.lng }"
+              />
               <a
                 class="icon-btn"
                 :href="directionsUrl(lot.lat, lot.lng)"
@@ -361,6 +393,12 @@ const countClass = (count: number | null, low: number) => {
                   </span>
                 </span>
               </button>
+              <FavoriteStar
+                type="bike"
+                :item-key="station.id"
+                :label="station.name"
+                :at="{ lat: station.lat, lng: station.lng }"
+              />
               <a
                 class="icon-btn"
                 :href="directionsUrl(station.lat, station.lng)"

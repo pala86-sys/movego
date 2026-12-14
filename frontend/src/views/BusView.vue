@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import AppIcon from "@/components/AppIcon.vue";
@@ -13,8 +13,12 @@ import TopBar from "@/components/TopBar.vue";
 import { useFreshness } from "@/composables/useFreshness";
 import { useBusStore } from "@/stores/bus";
 import { useRecentQueriesStore } from "@/stores/recentQueries";
+import { useRemindersStore } from "@/stores/reminders";
+import { useToastStore } from "@/stores/toast";
+import type { BusDirectionKey } from "@/types";
+import { MAX_REMINDERS } from "@/utils/reminder";
 import { displayStatus } from "@/utils/freshness";
-import { itemLocation } from "@/utils/navigation";
+import { busStopKey, itemLocation } from "@/utils/navigation";
 
 const busStore = useBusStore();
 const recentStore = useRecentQueriesStore();
@@ -29,25 +33,74 @@ const freshness = useFreshness(
   () => busStore.refreshRoute()
 );
 
-// 目前開啟的路線寫在網址上（/bus?route=…），收藏與最近查詢才能直接打開
+// 目前開啟的路線寫在網址上（/bus?route=…&dir=…&stop=…），收藏與最近查詢才能直接打開
 const routeId = computed(() => (route.query.route as string | undefined) ?? "");
+const followed = computed(() => (route.query.stop as string | undefined) ?? "");
+const queryDirection = computed<BusDirectionKey>(() =>
+  route.query.dir === "inbound" ? "inbound" : "outbound"
+);
+const opened = ref("");
+const stopList = ref<HTMLOListElement | null>(null);
+
+function remember() {
+  const loaded = busStore.currentRoute;
+  if (!loaded || loaded.id !== routeId.value) return;
+  recentStore.add("bus-route", loaded.id, `${loaded.name} 公車`, undefined, {
+    direction: direction.value,
+    stop: followed.value || undefined
+  });
+}
+
+async function scrollToFollowed() {
+  await nextTick();
+  stopList.value?.querySelector(".followed")?.scrollIntoView({ block: "center" });
+}
 
 async function syncRoute() {
   const id = routeId.value;
+  opened.value = "";
+  direction.value = queryDirection.value;
   if (!id) {
     busStore.clearRoute();
     return;
   }
-  direction.value = "outbound";
-  await busStore.loadRoute(id);
-  const loaded = busStore.currentRoute;
-  if (loaded && loaded.id === id) recentStore.add("bus-route", id, `${loaded.name} 公車`);
+  if (busStore.currentRoute?.id !== id) await busStore.loadRoute(id);
+  remember();
+  scrollToFollowed();
 }
 
 onMounted(syncRoute);
-watch(routeId, () => {
+watch([routeId, queryDirection, followed], () => {
   if (route.path === "/bus") syncRoute();
 });
+
+function setDirection(value: BusDirectionKey) {
+  // 換方向後原本關注的站牌不一定存在，網址只保留路線與方向
+  router.replace({ path: "/bus", query: { route: routeId.value, dir: value } });
+}
+
+// ---------- 站牌操作：收藏指定方向站牌、到站提醒
+const reminders = useRemindersStore();
+const toast = useToastStore();
+const stopLabel = (stop: string) => `${busStore.currentRoute?.name} 往 ${leg.value?.to}・${stop}`;
+const reminderFor = (stop: string) =>
+  reminders.find({ routeId: routeId.value, direction: direction.value, stop });
+
+function setReminder(stop: string, minutes: number) {
+  const added = reminders.add({
+    routeId: routeId.value,
+    direction: direction.value,
+    stop,
+    routeName: `${busStore.currentRoute?.name} 公車`,
+    minutes,
+    createdAt: Date.now()
+  });
+  toast.show({
+    message: added
+      ? `已設定：「${stop}」剩 ${minutes} 分鐘內提醒（需保持 App 開啟）`
+      : `最多同時設定 ${MAX_REMINDERS} 個提醒`
+  });
+}
 
 // 改成手動送出才查詢（按 Enter 或搜尋按鈕），而不是打字就搜，
 // 避免打「611」的過程中「6」「61」「611」各自觸發一次 TDX 呼叫，浪費免費額度。
@@ -123,6 +176,21 @@ const directionOptions = computed(() =>
       </section>
 
       <section class="detail-pane" aria-label="路線內容">
+        <div v-if="reminders.items.length" class="card reminder-list">
+          <p class="muted hint">到站提醒只在 App 開啟且位於前景時運作。</p>
+          <div
+            v-for="r in reminders.items"
+            :key="r.routeId + r.direction + r.stop"
+            class="reminder"
+          >
+            <span>
+              <AppIcon name="bell" :size="16" />
+              {{ r.routeName }}・{{ r.stop }}（{{ r.minutes }} 分）
+            </span>
+            <button type="button" class="btn btn-outline" @click="reminders.remove(r)">取消</button>
+          </div>
+        </div>
+
         <button
           v-if="routeId"
           class="btn btn-outline back-to-search"
@@ -146,7 +214,12 @@ const directionOptions = computed(() =>
             <FavoriteStar type="bus-route" :item-key="current.id" :label="current.name + ' 公車'" />
           </div>
 
-          <SegmentedControl v-model="direction" :options="directionOptions" label="行駛方向" />
+          <SegmentedControl
+            :model-value="direction"
+            :options="directionOptions"
+            label="行駛方向"
+            @update:model-value="setDirection"
+          />
 
           <DataFreshness
             :meta="busStore.routeMeta"
@@ -155,15 +228,59 @@ const directionOptions = computed(() =>
             @refresh="busStore.refreshRoute()"
           />
 
-          <ol class="stops">
-            <li v-for="(stop, index) in leg.stops" :key="index + stop.stop_name">
-              <router-link class="stop-name" :to="itemLocation('stop', stop.stop_name)">
-                {{ stop.stop_name }}
-              </router-link>
-              <StatusBadge
-                :status="displayStatus(stop.status, freshness)"
-                :show-mock-tag="stop.is_mock"
-              />
+          <p class="muted hint">點站牌名稱可收藏或設定到站提醒。</p>
+          <ol ref="stopList" class="stops">
+            <li
+              v-for="(stop, index) in leg.stops"
+              :key="index + stop.stop_name"
+              :class="{ followed: stop.stop_name === followed }"
+            >
+              <div class="stop-row">
+                <button
+                  type="button"
+                  class="stop-name"
+                  :aria-expanded="opened === stop.stop_name"
+                  @click="opened = opened === stop.stop_name ? '' : stop.stop_name"
+                >
+                  {{ stop.stop_name }}
+                  <AppIcon v-if="reminderFor(stop.stop_name)" name="bell" :size="16" />
+                </button>
+                <StatusBadge
+                  :status="displayStatus(stop.status, freshness)"
+                  :show-mock-tag="stop.is_mock"
+                />
+              </div>
+              <div v-if="opened === stop.stop_name" class="stop-actions">
+                <FavoriteStar
+                  type="bus-stop"
+                  :item-key="busStopKey(current.id, direction, stop.stop_name)"
+                  :label="stopLabel(stop.stop_name)"
+                />
+                <router-link class="link" :to="itemLocation('stop', stop.stop_name)">
+                  所有路線
+                </router-link>
+                <template v-if="reminderFor(stop.stop_name)">
+                  <button
+                    type="button"
+                    class="btn btn-outline"
+                    @click="reminders.remove({ routeId, direction, stop: stop.stop_name })"
+                  >
+                    取消提醒（{{ reminderFor(stop.stop_name)!.minutes }} 分）
+                  </button>
+                </template>
+                <template v-else>
+                  <span class="muted">提前提醒：</span>
+                  <button
+                    v-for="minutes in [3, 5, 10]"
+                    :key="minutes"
+                    type="button"
+                    class="btn btn-outline"
+                    @click="setReminder(stop.stop_name, minutes)"
+                  >
+                    {{ minutes }} 分
+                  </button>
+                </template>
+              </div>
             </li>
           </ol>
         </div>
@@ -226,12 +343,44 @@ const directionOptions = computed(() =>
 
 .stops li {
   position: relative;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.stops li.followed {
+  background: var(--color-primary-soft);
+}
+
+.stop-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
   min-height: 48px;
-  border-bottom: 1px solid var(--color-border);
+}
+
+.stop-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+  font-size: var(--font-sm);
+}
+
+.hint {
+  font-size: var(--font-sm);
+  margin: var(--space-2) 0;
+}
+
+.reminder-list {
+  margin-bottom: var(--space-3);
+}
+
+.reminder {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
 .stops li:last-child {
@@ -242,6 +391,7 @@ const directionOptions = computed(() =>
   content: "";
   position: absolute;
   left: -27px;
+  top: 19px;
   width: 11px;
   height: 11px;
   border-radius: 50%;
@@ -252,10 +402,18 @@ const directionOptions = computed(() =>
 .stop-name {
   display: flex;
   align-items: center;
+  gap: var(--space-1);
   flex: 1;
   min-width: 0;
   min-height: 44px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font-size: var(--font-md);
+  text-align: left;
   overflow-wrap: anywhere;
+  cursor: pointer;
 }
 
 .back-to-search {
