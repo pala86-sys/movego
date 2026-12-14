@@ -1,21 +1,17 @@
 # 部署與回滾（MoveGo 2.0）
 
-**2026-12-14 已部署**（版本 `4d395d0b-ebf5-419c-ad44-b6a0b56a063c`，由 `movego-2.0/phase-6` 分支部署）。回滾到改版前：
+**目前正式版**：`3f9b300f-82e1-4d62-a148-368586d254ba`（2026-12-14），`main` 已包含相同內容，之後從 `main` 部署。
 
-```bash
-cd worker
-npx wrangler rollback b45933b8-9181-4a2b-9f5d-cd2a1cf9d205
-```
+| 版本 | 內容 | 回滾指令 |
+|---|---|---|
+| `1dcfbc49-3dd9-4bb6-896b-9b48e7ccd03a` | 前一版（未含總車位數修正） | `npx wrangler rollback 1dcfbc49-3dd9-4bb6-896b-9b48e7ccd03a` |
+| `b45933b8-9181-4a2b-9f5d-cd2a1cf9d205` | 2.0 之前 | `npx wrangler rollback b45933b8-9181-4a2b-9f5d-cd2a1cf9d205` |
 
-`main` 尚未合併，**不要從 `main` 執行部署**，否則會換回舊版。以下步驟供之後的部署使用。
-
-## 目前分支
-
-`movego-2.0/phase-1` 到 `phase-6` 依序疊加，`phase-6` 包含全部內容。`main` 仍是正式站版本，尚未推送任何新分支。
+以下步驟供之後的部署使用。
 
 ## 部署前
 
-1. 合併：`git switch main`，再 `git merge --no-ff movego-2.0/phase-6`。
+1. 切到最新的 `main`：`git switch main`、`git pull`。停車場清單超過幾個月未更新時，先執行 `cd worker`、`npm run sync:parking`。
 2. 兩邊測試與建置：`worker` 執行 `npm run typecheck`、`npm test`；`frontend` 執行 `npm run lint`、`npm test`、`npm run build`。
 3. 記下目前正式版本（回滾用）：`cd worker`，`npx wrangler deployments list`。
 4. 確認 Cloudflare 上已有 `TDX_CLIENT_ID`、`TDX_CLIENT_SECRET`：`npx wrangler secret list`。
@@ -28,7 +24,7 @@ cd worker
 npm run deploy
 ```
 
-- 本版**沒有資料庫結構變更**，不需執行 `db:init`。
+- 2.0 版**沒有資料庫結構變更**，不需執行 `db:init`。
 - 新增設定：限流綁定 `API_LIMITER`、關閉呼叫紀錄（`invocation_logs: false`）。需要 wrangler 4.36 以上。
 - 公車路線資料沿用 D1 既有內容。
 
