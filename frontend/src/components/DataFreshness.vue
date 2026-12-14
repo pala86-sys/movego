@@ -52,12 +52,12 @@ const warning = computed(() => !!props.freshness && !["LIVE", "CACHED"].includes
   justify-content: space-between;
   gap: 8px;
   min-height: 44px;
-  font-size: 13px;
+  font-size: var(--font-sm);
   color: var(--color-text-muted);
 }
 
 .freshness.warning {
-  color: var(--color-danger);
+  color: var(--color-danger-text);
   font-weight: 600;
 }
 
@@ -68,7 +68,7 @@ const warning = computed(() => !!props.freshness && !["LIVE", "CACHED"].includes
   background: none;
   color: var(--color-primary);
   font-weight: 700;
-  font-size: 13px;
+  font-size: var(--font-sm);
   cursor: pointer;
   white-space: nowrap;
 }

@@ -22,6 +22,9 @@ export interface MetroRouteLeg {
   board_station: string;
   alight_station: string;
   stop_count: number;
+  /** 舊版後端沒有這兩個欄位 */
+  direction?: string;
+  stations?: string[];
 }
 
 export interface MetroRoutePlan {
@@ -95,6 +98,8 @@ export interface ParkingLot {
   id: string;
   name: string;
   address: string;
+  /** 舊版後端沒有此欄位 */
+  fare?: string;
   lat: number;
   lng: number;
   total_spaces: number | null;
@@ -145,6 +150,16 @@ export interface RecentQuery {
   queriedAt: number;
   /** 捷運路線查詢時的起點站名；只有 type 為 metro-station 且來自完整路線查詢時才會有值 */
   fromKey?: string;
+}
+
+export interface TimelineLeg {
+  lineName: string;
+  color: string;
+  board: string;
+  alight: string;
+  stopCount: number;
+  direction?: string;
+  stations: string[];
 }
 
 /** 使用者手動排出來的一段路（例如自己知道的抄近路轉乘方式），不是系統算出來的。 */

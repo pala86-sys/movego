@@ -9,14 +9,14 @@
 | `/api/health` | — | `{status, use_tdx}` | — |
 | `/api/metro/lines` | — | 路線與車站 | TDX `Rail/Metro/StationOfLine/{TRTC,NTMC}`（快取 6 小時） |
 | `/api/metro/stations/search` | `keyword` | 站名搜尋 | 同上 |
-| `/api/metro/route` | `from`、`to` | 路線規劃；時間為估算（每站 2 分、轉乘 4 分） | 同上 |
+| `/api/metro/route` | `from`、`to` | 路線規劃（每段含 `stations`、`direction`）；時間為估算（每站 2 分、轉乘 4 分） | 同上 |
 | `/api/metro/liveboard` | `station`（須為存在的站名） | 即時看板 | TDX `Rail/Metro/LiveBoard`（快取 60 秒） |
 | `/api/bus/search` | `keyword`（空白回 `[]`，最多 100 筆） | 公車路線 | D1（`npm run sync:bus` 匯入） |
 | `/api/bus/{routeId}` | 例：`Taipei:307` | 去返程站牌與到站狀態 | D1＋TDX `EstimatedTimeOfArrival`（快取 60 秒） |
 | `/api/stop/search` | `keyword`（最多 50 個站名） | 站名與經過路線；TDX 啟用時 `status` 固定為「無即時資料」 | D1 |
 | `/api/stop/arrivals` | `name`（完整站名） | 單一站牌各路線到站 | D1＋TDX ETA（以 `StopName` 篩選，快取 60 秒） |
 | `/api/stop/nearby` | `lat`、`lng`（兩者皆給或皆省略） | 附近公車站牌與捷運站 | TDX（同座標格快取 10 分鐘） |
-| `/api/parking/nearby` | `lat`、`lng` | 路外停車場 | TDX `Parking/OffStreet`（站點 10 分鐘、車位 60 秒） |
+| `/api/parking/nearby` | `lat`、`lng` | 路外停車場（含收費說明 `fare`，可能為空字串） | TDX `Parking/OffStreet`（站點 10 分鐘、車位 60 秒） |
 | `/api/bike/nearby` | `lat`、`lng` | YouBike 站點 | TDX `Bike`（站點 10 分鐘、車況 60 秒） |
 
 「座標格」：經緯度取到小數三位（約 100 公尺）。

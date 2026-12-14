@@ -13,6 +13,8 @@ let routeSeq = 0;
 
 interface BusState {
   searchResults: BusRouteSummary[];
+  searching: boolean;
+  searchError: string | null;
   currentRoute: BusRoute | null;
   routeMeta: DataMeta | null;
   loading: boolean;
@@ -22,6 +24,8 @@ interface BusState {
 export const useBusStore = defineStore("bus", {
   state: (): BusState => ({
     searchResults: [],
+    searching: false,
+    searchError: null,
     currentRoute: null,
     routeMeta: null,
     loading: false,
@@ -36,16 +40,16 @@ export const useBusStore = defineStore("bus", {
       searchAbort?.abort();
       const controller = new AbortController();
       searchAbort = controller;
-      this.loading = true;
-      this.error = null;
+      this.searching = true;
+      this.searchError = null;
       try {
         this.searchResults = await searchBusRoutes(keyword, controller.signal);
       } catch (err) {
         if (err instanceof RequestAbortedError) return;
-        this.error = err instanceof ApiError ? err.message : "目前無法取得即時資料";
+        this.searchError = err instanceof ApiError ? err.message : "目前無法取得即時資料";
       } finally {
         // 只有「最新那次」搜尋能收掉 loading；被取代的舊請求不要動它
-        if (searchAbort === controller) this.loading = false;
+        if (searchAbort === controller) this.searching = false;
       }
     },
     async loadRoute(routeId: string) {

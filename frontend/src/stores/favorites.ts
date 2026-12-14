@@ -34,6 +34,16 @@ export const useFavoritesStore = defineStore("favorites", {
       }
       saveToStorage(STORAGE_KEY, this.items);
     },
+    /** 復原剛移除的項目 */
+    restore(item: FavoriteItem) {
+      if (this.items.some((i) => keyOf(i.type, i.key) === keyOf(item.type, item.key))) return;
+      this.items.push(item);
+      saveToStorage(STORAGE_KEY, this.items);
+    },
+    clear() {
+      this.items = [];
+      saveToStorage(STORAGE_KEY, this.items);
+    },
     remove(type: FavoriteType, key: string) {
       this.items = this.items.filter((item) => keyOf(item.type, item.key) !== keyOf(type, key));
       saveToStorage(STORAGE_KEY, this.items);

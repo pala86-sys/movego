@@ -5,6 +5,11 @@ import type { FeatureFlags } from "@/types";
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
+  // 換頁回到頂端；瀏覽器上一頁則還原原本位置。只改 query 時不動
+  scrollBehavior(to, from, saved) {
+    if (saved) return saved;
+    return to.path === from.path ? false : { top: 0 };
+  },
   routes: [
     { path: "/", name: "home", component: () => import("@/views/HomeView.vue") },
     { path: "/metro", name: "metro", component: () => import("@/views/MetroView.vue") },

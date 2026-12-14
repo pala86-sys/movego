@@ -30,6 +30,10 @@ export interface MetroRouteLeg {
   board_station: string;
   alight_station: string;
   stop_count: number;
+  /** 搭乘方向的終點站 */
+  direction: string;
+  /** 依序經過的車站（含上下車站） */
+  stations: string[];
 }
 export interface MetroRoutePlan {
   from_station: string;
@@ -94,7 +98,11 @@ const KNOWN_SPURS: Record<string, { station: string; attachTo: string }> = {
 
 // 支線列車直通主線（不需轉乘）：直通範圍是從分岔站往主線起點方向。
 const THROUGH_SERVICES: Record<string, { main: string; junction: string }> = {
+  // TDX 的支線代號
   "O-seg1": { main: "O", junction: "大橋頭" },
+  // 內建靜態路網（USE_TDX=false）的代號
+  "O-LZ": { main: "O", junction: "大橋頭" },
+  "O-LL": { main: "O", junction: "大橋頭" },
 };
 
 /** 把 KNOWN_SPURS 列出的支線站從主線拆出；分岔站不存在時保守不動。 */
@@ -239,6 +247,8 @@ interface Edge {
 interface Graph {
   graph: Map<NodeKey, Edge[]>;
   stationToNodes: Map<string, NodeKey[]>;
+  /** 各線實際行駛的站序（含直通路段） */
+  serviceStations: Map<string, string[]>;
 }
 
 const SEP = "\u0001";
@@ -257,6 +267,7 @@ function buildGraph(lines: MetroLine[]): Graph {
 
   const graph = new Map<NodeKey, Edge[]>();
   const stationToNodes = new Map<string, NodeKey[]>();
+  const serviceStations = new Map<string, string[]>();
   const edgesOf = (k: NodeKey) => {
     let e = graph.get(k);
     if (!e) graph.set(k, (e = []));
@@ -271,6 +282,7 @@ function buildGraph(lines: MetroLine[]): Graph {
       const at = main.indexOf(through.junction);
       if (at > 0) names = [...main.slice(0, at), ...names];
     }
+    serviceStations.set(line.id, names);
     names.forEach((name, i) => {
       const node = nodeKey(line.id, name);
       edgesOf(node);
@@ -291,7 +303,7 @@ function buildGraph(lines: MetroLine[]): Graph {
     }
   }
 
-  const built = { graph, stationToNodes };
+  const built = { graph, stationToNodes, serviceStations };
   graphCache.set(lines, built);
   return built;
 }
@@ -345,7 +357,7 @@ export function planRoute(
   fromStation: string,
   toStation: string,
 ): MetroRoutePlan | null {
-  const { graph, stationToNodes } = buildGraph(lines);
+  const { graph, stationToNodes, serviceStations } = buildGraph(lines);
 
   if (!stationToNodes.has(fromStation) || !stationToNodes.has(toStation)) return null;
   if (fromStation === toStation) return null;
@@ -391,30 +403,35 @@ export function planRoute(
   path.reverse();
 
   const linesById = new Map(lines.map((l) => [l.id, l]));
-  const makeLeg = (lineId: string, board: string, alight: string, stopCount: number): MetroRouteLeg => ({
-    line_id: lineId,
-    line_name: linesById.get(lineId)!.name,
-    line_color: linesById.get(lineId)!.color,
-    board_station: board,
-    alight_station: alight,
-    stop_count: stopCount,
-  });
+  const makeLeg = (lineId: string, board: string, alight: string): MetroRouteLeg => {
+    const names = serviceStations.get(lineId)!;
+    const from = names.indexOf(board);
+    const to = names.indexOf(alight);
+    const forward = to >= from;
+    const passed = forward ? names.slice(from, to + 1) : names.slice(to, from + 1).reverse();
+    return {
+      line_id: lineId,
+      line_name: linesById.get(lineId)!.name,
+      line_color: linesById.get(lineId)!.color,
+      board_station: board,
+      alight_station: alight,
+      stop_count: passed.length - 1,
+      direction: forward ? names[names.length - 1] : names[0],
+      stations: passed,
+    };
+  };
 
   const legs: MetroRouteLeg[] = [];
   let currentLine = nodeLine(node); // 回溯終點就是實際使用的起點節點
   let boardStation = fromStation;
-  let stopCount = 0;
   for (const { node: n, isTransfer } of path) {
     if (isTransfer) {
-      legs.push(makeLeg(currentLine, boardStation, nodeStation(n), stopCount));
+      legs.push(makeLeg(currentLine, boardStation, nodeStation(n)));
       currentLine = nodeLine(n);
       boardStation = nodeStation(n);
-      stopCount = 0;
-    } else {
-      stopCount += 1;
     }
   }
-  legs.push(makeLeg(currentLine, boardStation, toStation, stopCount));
+  legs.push(makeLeg(currentLine, boardStation, toStation));
 
   const totalStops = legs.reduce((sum, leg) => sum + leg.stop_count, 0);
   const transferCount = legs.length - 1;

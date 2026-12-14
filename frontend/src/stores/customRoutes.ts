@@ -35,6 +35,17 @@ export const useCustomRoutesStore = defineStore("customRoutes", {
       route.legs = legs;
       saveToStorage(STORAGE_KEY, this.items);
     },
+    /** 復原剛刪除的路線 */
+    restore(route: CustomRoute) {
+      if (this.items.some((r) => r.id === route.id)) return;
+      this.items.push(route);
+      this.items.sort((a, b) => b.createdAt - a.createdAt);
+      saveToStorage(STORAGE_KEY, this.items);
+    },
+    clear() {
+      this.items = [];
+      saveToStorage(STORAGE_KEY, this.items);
+    },
     remove(id: string) {
       this.items = this.items.filter((r) => r.id !== id);
       saveToStorage(STORAGE_KEY, this.items);

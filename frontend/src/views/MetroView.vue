@@ -1,21 +1,32 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 
+import AppIcon from "@/components/AppIcon.vue";
 import FavoriteStar from "@/components/FavoriteStar.vue";
 import MetroMapPicker from "@/components/MetroMapPicker.vue";
+import SegmentedControl from "@/components/SegmentedControl.vue";
+import SkeletonList from "@/components/SkeletonList.vue";
+import StateBlock from "@/components/StateBlock.vue";
+import StationTimeline from "@/components/StationTimeline.vue";
 import TopBar from "@/components/TopBar.vue";
 import { debounce } from "@/utils/debounce";
-import { computeCustomRouteStats } from "@/composables/useCustomRouteStats";
+import {
+  computeCustomRouteStats,
+  MINUTES_PER_STOP,
+  toTimelineLegs
+} from "@/composables/useCustomRouteStats";
 import { useCustomRoutesStore } from "@/stores/customRoutes";
+import { useFavoritesStore } from "@/stores/favorites";
 import { useMetroStore } from "@/stores/metro";
 import { useRecentQueriesStore } from "@/stores/recentQueries";
 import { useSettingsStore } from "@/stores/settings";
-import type { MetroStationSearchItem } from "@/types";
+import type { MetroStationSearchItem, TimelineLeg } from "@/types";
 
 const route = useRoute();
 const metroStore = useMetroStore();
 const recentStore = useRecentQueriesStore();
+const favoritesStore = useFavoritesStore();
 const customRoutesStore = useCustomRoutesStore();
 const settings = useSettingsStore();
 
@@ -26,27 +37,74 @@ const toStation = ref("");
 const activeField = ref<"from" | "to" | null>(null);
 const suggestions = ref<MetroStationSearchItem[]>([]);
 const showMapPicker = ref(false);
+const resultEl = ref<HTMLElement | null>(null);
 
 // 查詢成功後，如果剛好有存過同一組起訖點的自訂路線，讓使用者選要看系統算的還是自訂的
-const selectedView = ref<"system" | string>("system");
-const matchingCustomRoutes = computed(() =>
-  settings.flags.customRoutes
-    ? customRoutesStore.items.filter(
-        (r) =>
-          r.legs.length > 0 &&
-          r.legs[0].from === fromStation.value &&
-          r.legs[r.legs.length - 1].to === toStation.value
-      )
-    : []
-);
+const selectedView = ref("system");
+const matchingCustomRoutes = computed(() => {
+  const plan = metroStore.routePlan;
+  if (!settings.flags.customRoutes || !plan) return [];
+  return customRoutesStore.items.filter(
+    (r) =>
+      r.legs.length > 0 &&
+      r.legs[0].from === plan.from_station &&
+      r.legs[r.legs.length - 1].to === plan.to_station
+  );
+});
 const selectedCustomRoute = computed(
   () => matchingCustomRoutes.value.find((r) => r.id === selectedView.value) ?? null
 );
-const selectedCustomRouteStats = computed(() =>
-  selectedCustomRoute.value
-    ? computeCustomRouteStats(selectedCustomRoute.value.legs, metroStore.lines)
-    : null
-);
+const viewOptions = computed(() => [
+  { value: "system", label: "系統安排" },
+  ...matchingCustomRoutes.value.map((r, i) => ({
+    value: r.id,
+    label: `自訂安排${matchingCustomRoutes.value.length > 1 ? i + 1 : ""}`
+  }))
+]);
+
+const summary = computed(() => {
+  const custom = selectedCustomRoute.value;
+  if (custom) {
+    const stats = computeCustomRouteStats(custom.legs, metroStore.lines);
+    return {
+      minutes: stats.estimatedMinutes,
+      transfers: stats.transferCount,
+      stops: stats.totalStopCount
+    };
+  }
+  const plan = metroStore.routePlan!;
+  return {
+    minutes: plan.estimated_minutes,
+    transfers: plan.transfer_count,
+    stops: plan.total_stop_count
+  };
+});
+
+const timeline = computed<TimelineLeg[]>(() => {
+  if (selectedCustomRoute.value) {
+    return toTimelineLegs(selectedCustomRoute.value.legs, metroStore.lines);
+  }
+  return (metroStore.routePlan?.legs ?? []).map((leg) => ({
+    lineName: leg.line_name,
+    color: leg.line_color,
+    board: leg.board_station,
+    alight: leg.alight_station,
+    stopCount: leg.stop_count,
+    direction: leg.direction,
+    stations: leg.stations ?? [leg.board_station, leg.alight_station]
+  }));
+});
+
+// 快速選站：收藏優先，其次最近查詢
+const quickStations = computed(() => {
+  const names = [
+    ...favoritesStore.byType("metro-station").map((f) => f.key),
+    ...recentStore.items
+      .filter((r) => r.type === "metro-station")
+      .flatMap((r) => (r.fromKey ? [r.key, r.fromKey] : [r.key]))
+  ];
+  return [...new Set(names)].slice(0, 8);
+});
 
 function setStation(role: "from" | "to", name: string) {
   if (role === "from") {
@@ -57,6 +115,15 @@ function setStation(role: "from" | "to", name: string) {
     toStation.value = name;
   }
   showMapPicker.value = false;
+}
+
+const pickQuick = (name: string) => setStation(fromStation.value ? "to" : "from", name);
+
+function swap() {
+  [fromInput.value, toInput.value] = [toInput.value, fromInput.value];
+  [fromStation.value, toStation.value] = [toStation.value, fromStation.value];
+  suggestions.value = [];
+  if (metroStore.routePlan) search();
 }
 
 // 起點/終點各自獨立呼叫 API，避免共用同一份搜尋狀態造成兩個欄位互相覆蓋建議清單
@@ -89,13 +156,7 @@ function onInputChange(field: "from" | "to") {
 }
 
 function pickSuggestion(name: string) {
-  if (activeField.value === "from") {
-    fromInput.value = name;
-    fromStation.value = name;
-  } else if (activeField.value === "to") {
-    toInput.value = name;
-    toStation.value = name;
-  }
+  if (activeField.value) setStation(activeField.value, name);
   suggestions.value = [];
   activeField.value = null;
 }
@@ -103,6 +164,7 @@ function pickSuggestion(name: string) {
 async function search() {
   if (!fromStation.value || !toStation.value) return;
   selectedView.value = "system";
+  suggestions.value = [];
   await metroStore.planRoute(fromStation.value, toStation.value);
   if (metroStore.routePlan) {
     recentStore.add(
@@ -111,160 +173,148 @@ async function search() {
       `${fromStation.value} → ${toStation.value}`,
       fromStation.value
     );
+    await nextTick();
+    resultEl.value?.scrollIntoView({ block: "nearest" });
   }
+}
+
+// 從首頁／收藏帶參數進來時直接恢復查詢
+function applyQuery() {
+  const from = route.query.from as string | undefined;
+  const to = route.query.to as string | undefined;
+  if (from) setStation("from", from);
+  if (to) setStation("to", to);
+  if (from && to) search();
 }
 
 onMounted(() => {
   metroStore.loadLines();
-  const prefillFrom = route.query.from as string | undefined;
-  const prefillTo = route.query.to as string | undefined;
-  if (prefillFrom) {
-    fromInput.value = prefillFrom;
-    fromStation.value = prefillFrom;
-  }
-  if (prefillTo) {
-    toInput.value = prefillTo;
-    toStation.value = prefillTo;
-  }
+  applyQuery();
 });
+watch(() => route.query, applyQuery);
 </script>
 
 <template>
   <div class="page">
     <TopBar title="捷運路線查詢" />
 
-    <div class="card station-picker">
-      <div class="field">
-        <label class="field-label">起點</label>
-        <input
-          v-model="fromInput"
-          class="input"
-          placeholder="輸入起點站名"
-          @focus="onFocus('from')"
-          @input="onInputChange('from')"
-        />
-      </div>
-      <div class="field">
-        <label class="field-label">終點</label>
-        <input
-          v-model="toInput"
-          class="input"
-          placeholder="輸入終點站名"
-          @focus="onFocus('to')"
-          @input="onInputChange('to')"
-        />
-      </div>
-
-      <ul v-if="activeField && suggestions.length > 0" class="suggestion-list">
-        <li v-for="item in suggestions" :key="item.name" @click="pickSuggestion(item.name)">
-          {{ item.name }}
-        </li>
-      </ul>
-
-      <button
-        class="btn btn-outline"
-        style="width: 100%; margin-top: 6px"
-        type="button"
-        @click="showMapPicker = true"
-      >
-        🗺️ 用路線圖選站
-      </button>
-      <button
-        class="btn"
-        style="width: 100%; margin-top: 8px"
-        :disabled="!fromStation || !toStation"
-        @click="search"
-      >
-        查詢路線
-      </button>
-    </div>
-
-    <div v-if="metroStore.loading" class="card" style="margin-top: 16px">
-      <div class="empty-hint">查詢中…</div>
-    </div>
-
-    <div v-else-if="metroStore.error" class="error-hint" style="margin-top: 16px">
-      {{ metroStore.error }}
-    </div>
-
-    <template v-else-if="metroStore.routePlan">
-      <div v-if="matchingCustomRoutes.length > 0" class="view-tabs">
-        <button
-          class="view-tab"
-          :class="{ active: selectedView === 'system' }"
-          type="button"
-          @click="selectedView = 'system'"
-        >
-          系統安排
-        </button>
-        <button
-          v-for="(r, i) in matchingCustomRoutes"
-          :key="r.id"
-          class="view-tab"
-          :class="{ active: selectedView === r.id }"
-          type="button"
-          @click="selectedView = r.id"
-        >
-          🧭 自訂安排{{ matchingCustomRoutes.length > 1 ? i + 1 : "" }}
-        </button>
-      </div>
-
-      <div v-if="selectedView === 'system'" class="card result-card">
-        <div class="summary-row">
-          <div class="summary-item">
-            <div class="summary-value">{{ metroStore.routePlan.estimated_minutes }} 分</div>
-            <div class="summary-label">預估時間</div>
+    <div class="split">
+      <section aria-label="查詢條件">
+        <form class="card" @submit.prevent="search">
+          <div class="fields">
+            <div class="field-stack">
+              <label class="field">
+                <span class="field-label">起點</span>
+                <input
+                  v-model="fromInput"
+                  class="input"
+                  placeholder="輸入起點站名"
+                  autocomplete="off"
+                  @focus="onFocus('from')"
+                  @input="onInputChange('from')"
+                />
+              </label>
+              <label class="field">
+                <span class="field-label">終點</span>
+                <input
+                  v-model="toInput"
+                  class="input"
+                  placeholder="輸入終點站名"
+                  autocomplete="off"
+                  @focus="onFocus('to')"
+                  @input="onInputChange('to')"
+                />
+              </label>
+            </div>
+            <button class="icon-btn" type="button" aria-label="起點與終點互換" @click="swap">
+              <AppIcon name="swap" />
+            </button>
           </div>
-          <div class="summary-item">
-            <div class="summary-value">{{ metroStore.routePlan.transfer_count }} 次</div>
-            <div class="summary-label">轉乘</div>
+
+          <ul v-if="activeField && suggestions.length > 0" class="suggestions">
+            <li v-for="item in suggestions" :key="item.name">
+              <button type="button" class="list-item" @click="pickSuggestion(item.name)">
+                {{ item.name }}
+              </button>
+            </li>
+          </ul>
+
+          <button class="btn btn-block" type="submit" :disabled="!fromStation || !toStation">
+            查詢路線
+          </button>
+          <button class="btn btn-outline btn-block" type="button" @click="showMapPicker = true">
+            <AppIcon name="map" :size="20" />用路線圖選站
+          </button>
+        </form>
+
+        <template v-if="quickStations.length">
+          <h2 class="section-title">常用與最近車站</h2>
+          <div class="chips">
+            <button
+              v-for="name in quickStations"
+              :key="name"
+              type="button"
+              class="chip"
+              @click="pickQuick(name)"
+            >
+              {{ name }}
+            </button>
           </div>
-          <div class="summary-item">
-            <div class="summary-value">{{ metroStore.routePlan.total_stop_count }} 站</div>
-            <div class="summary-label">共經過</div>
-          </div>
-          <FavoriteStar
-            type="metro-station"
-            :item-key="metroStore.routePlan.to_station"
-            :label="metroStore.routePlan.to_station"
+        </template>
+      </section>
+
+      <section ref="resultEl" aria-label="查詢結果" aria-live="polite">
+        <div v-if="metroStore.loading" class="card"><SkeletonList /></div>
+
+        <div v-else-if="metroStore.error" class="card">
+          <StateBlock tone="error" :message="metroStore.error" action="重試" @action="search" />
+        </div>
+
+        <template v-else-if="metroStore.routePlan">
+          <SegmentedControl
+            v-if="matchingCustomRoutes.length > 0"
+            v-model="selectedView"
+            :options="viewOptions"
+            label="路線安排"
+            class="view-switch"
           />
-        </div>
+          <div class="card">
+            <div class="summary">
+              <dl>
+                <div>
+                  <dt>預估總時間</dt>
+                  <dd>{{ summary.minutes }} 分</dd>
+                </div>
+                <div>
+                  <dt>轉乘</dt>
+                  <dd>{{ summary.transfers }} 次</dd>
+                </div>
+                <div>
+                  <dt>經過</dt>
+                  <dd>{{ summary.stops }} 站</dd>
+                </div>
+              </dl>
+              <FavoriteStar
+                type="metro-station"
+                :item-key="metroStore.routePlan.to_station"
+                :label="metroStore.routePlan.to_station"
+              />
+            </div>
+            <p class="estimate muted">
+              預估值：乘車約 {{ summary.stops * MINUTES_PER_STOP }} 分、轉乘約
+              {{ summary.minutes - summary.stops * MINUTES_PER_STOP }}
+              分，未含候車與步行。
+              <template v-if="selectedCustomRoute">（{{ selectedCustomRoute.name }}）</template>
+            </p>
+            <StationTimeline :legs="timeline" />
+          </div>
+        </template>
 
-        <div v-for="(leg, index) in metroStore.routePlan.legs" :key="index" class="leg">
-          <div class="leg-line" :style="{ background: leg.line_color }">{{ leg.line_name }}</div>
-          <div class="leg-body">
-            <div>{{ leg.board_station }} → {{ leg.alight_station }}</div>
-            <div class="leg-meta">經過 {{ leg.stop_count }} 站</div>
-          </div>
+        <div v-else class="card">
+          <StateBlock icon="route" message="輸入起點與終點，查看搭乘路線" />
         </div>
-      </div>
-
-      <div v-else-if="selectedCustomRoute && selectedCustomRouteStats" class="card result-card">
-        <div class="summary-row">
-          <div class="summary-item">
-            <div class="summary-value">{{ selectedCustomRouteStats.estimatedMinutes }} 分</div>
-            <div class="summary-label">預估時間</div>
-          </div>
-          <div class="summary-item">
-            <div class="summary-value">{{ selectedCustomRouteStats.transferCount }} 次</div>
-            <div class="summary-label">轉乘</div>
-          </div>
-          <div class="summary-item">
-            <div class="summary-value">{{ selectedCustomRouteStats.totalStopCount }} 站</div>
-            <div class="summary-label">共經過</div>
-          </div>
-        </div>
-        <div class="custom-route-hint">
-          🧭 {{ selectedCustomRoute.name }}（自訂路線，時間為推估值）
-        </div>
-        <div v-for="(leg, index) in selectedCustomRoute.legs" :key="index" class="leg">
-          <div class="leg-line" :style="{ background: leg.lineColor }">{{ leg.lineName }}</div>
-          <div class="leg-body">
-            <div>{{ leg.from }} → {{ leg.to }}</div>
-          </div>
-        </div>
-      </div>
-    </template>
+      </section>
+    </div>
 
     <MetroMapPicker
       v-if="showMapPicker"
@@ -275,122 +325,94 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.field {
-  margin-bottom: 10px;
+.fields {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-3);
+}
+
+.field-stack {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: var(--space-2);
 }
 
 .field-label {
   display: block;
-  font-size: 13px;
-  color: var(--color-text-muted);
-  margin-bottom: 6px;
-  font-weight: 600;
+  margin-bottom: var(--space-1);
+  font-size: var(--font-sm);
+  font-weight: 700;
+  color: var(--color-text-muted-strong);
 }
 
-.suggestion-list {
+form .btn + .btn {
+  margin-top: var(--space-2);
+}
+
+.suggestions {
   list-style: none;
-  margin: 0 0 10px;
-  padding: 4px 0;
+  margin: 0 0 var(--space-3);
+  padding: 0 var(--space-2);
   max-height: 220px;
   overflow-y: auto;
   border: 1px solid var(--color-border);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
 }
 
-.suggestion-list li {
-  padding: 12px 14px;
-  min-height: 44px;
+.chips {
   display: flex;
-  align-items: center;
-  cursor: pointer;
-  border-bottom: 1px solid var(--color-border);
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
-.suggestion-list li:last-child {
-  border-bottom: none;
-}
-
-.view-tabs {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  flex-shrink: 0;
-  margin-top: 16px;
-  padding-bottom: 4px;
-}
-
-.view-tab {
-  flex-shrink: 0;
+.chip {
   min-height: 44px;
-  padding: 0 16px;
-  border-radius: 999px;
-  border: 1.5px solid var(--color-border);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-text);
+  font-size: var(--font-sm);
   font-weight: 700;
-  font-size: 14px;
   cursor: pointer;
 }
 
-.view-tab.active {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
-  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+.view-switch {
+  margin-bottom: var(--space-3);
 }
 
-.custom-route-hint {
-  font-size: 13px;
-  color: var(--color-text-muted);
-  margin-bottom: 8px;
-}
-
-.result-card {
-  margin-top: 10px;
-}
-
-.summary-row {
+.summary {
   display: flex;
   align-items: center;
-  gap: 18px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--color-border);
-  margin-bottom: 12px;
+  justify-content: space-between;
+  gap: var(--space-2);
 }
 
-.summary-item {
-  text-align: center;
+dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
 }
 
-.summary-value {
-  font-size: 20px;
+dt {
+  font-size: var(--font-xs);
+  color: var(--color-text-muted);
+}
+
+dd {
+  margin: 0;
+  font-size: var(--font-lg);
   font-weight: 800;
   color: var(--color-primary);
 }
 
-.summary-label {
-  font-size: 12px;
-  color: var(--color-text-muted);
-}
-
-.leg {
-  display: flex;
-  gap: 12px;
-  padding: 10px 0;
-}
-
-.leg-line {
-  flex-shrink: 0;
-  color: #fff;
-  font-weight: 700;
-  font-size: 13px;
-  padding: 6px 10px;
-  border-radius: 10px;
-  height: fit-content;
-}
-
-.leg-meta {
-  color: var(--color-text-muted);
-  font-size: 13px;
-  margin-top: 2px;
+.estimate {
+  font-size: var(--font-xs);
+  margin: var(--space-2) 0 var(--space-3);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
 }
 </style>

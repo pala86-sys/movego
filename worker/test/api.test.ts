@@ -4,7 +4,7 @@ import { resetBusStoreCheck, etaStatus, statusFromEta, pickSoonest } from "../sr
 import { cachedEntry, clearMemoryCache } from "../src/cache";
 import type { Env } from "../src/env";
 import worker from "../src/index";
-import { planRoute, splitKnownSpur, statusFromLiveboardEntry, type MetroLine } from "../src/metro";
+import { planRoute, splitKnownSpur, statusFromLiveboardEntry, type MetroLine, loadLines } from "../src/metro";
 import { statusFromAvailability } from "../src/parking";
 import { resetCooldown } from "../src/tdx";
 
@@ -151,6 +151,12 @@ describe("捷運支線", () => {
     expect(branch!.map((s) => s.name)).toEqual(["北投", "新北投"]);
   });
 
+  it("內建靜態路網的蘆洲、迴龍支線也直通主線", async () => {
+    const lines = await loadLines({ USE_TDX: "false" } as never);
+    expect(planRoute(lines, "迴龍", "南勢角")!.transfer_count).toBe(0);
+    expect(planRoute(lines, "蘆洲", "南勢角")!.transfer_count).toBe(0);
+  });
+
   it("蘆洲直達南勢角不算轉乘，迴龍往蘆洲仍需轉乘", () => {
     const lines = [
       line("O", ["南勢角", "民權西路", "大橋頭", "迴龍"]),
@@ -162,6 +168,11 @@ describe("捷運支線", () => {
     });
     expect(planRoute(lines, "迴龍", "南勢角")!.legs.map((l) => l.line_id)).toEqual(["O"]);
     expect(planRoute(lines, "迴龍", "蘆洲")!.transfer_count).toBe(1);
+    // 直通路段的中途站與行駛方向
+    expect(planRoute(lines, "蘆洲", "南勢角")!.legs[0]).toMatchObject({
+      stations: ["蘆洲", "大橋頭", "民權西路", "南勢角"],
+      direction: "南勢角",
+    });
   });
 });
 

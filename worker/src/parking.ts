@@ -25,7 +25,7 @@ export function statusFromAvailability(
 async function fetchLotsTdx(env: Env, lat: number, lng: number, radiusM = 800) {
   const lotsById = new Map<
     string,
-    { id: string; name: string; address: string; lat: number; lng: number }
+    { id: string; name: string; address: string; fare: string; lat: number; lng: number }
   >();
   for (const city of CITIES) {
     const data = await tdxGet(env, `/v1/Parking/OffStreet/CarPark/City/${city}`, {
@@ -39,6 +39,7 @@ async function fetchLotsTdx(env: Env, lat: number, lng: number, radiusM = 800) {
         id: item.CarParkID,
         name,
         address: item.Address ?? "",
+        fare: item.FareDescription ?? "",
         lat: position.PositionLat ?? lat,
         lng: position.PositionLon ?? lng,
       });

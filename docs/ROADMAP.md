@@ -18,9 +18,28 @@
 - [ ] 正式 D1 已有公車路線（否則公車功能回 `DATA_NOT_READY`）
 - [ ] 三鶯線官方色碼（目前暫用 `#79bce8`）
 
-## Phase 2 全站 UI／UX
+## Phase 2 全站 UI／UX — 完成（分支 `movego-2.0/phase-2`，未部署）
 
-Design Tokens 與共用元件（見 [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)）、SVG 圖示取代 Emoji、App Layout／Sidebar、首頁、各頁改版、清單鍵盤操作、深色模式、360～1920 響應式。開始前先補 E2E 關鍵流程。
+- [x] Design Tokens、共用元件、SVG 圖示取代 Emoji
+- [x] 底部導覽／側欄／Sidebar、雙欄版面
+- [x] 首頁、捷運（時間軸）、公車、附近（地圖＋清單）、收藏、設定改版
+- [x] 深色模式（含跟隨系統）、文字大小、減少動畫
+- [x] 360～1920 寬度檢查
+
+未做／留待之後：
+
+- [ ] E2E 測試框架（需下載 Playwright，待同意）
+- [ ] 地圖標記叢集（需新增套件）
+- [ ] 手機清單只有「展開／顯示地圖」按鈕，尚無拖曳手勢
+- [ ] 「問題回報」入口：需先決定聯絡管道
+- [ ] 附近頁尚未把捷運、公車、YouBike、停車場放在同一張地圖（目前分類切換）
+- [ ] 實機（Android、iOS Safari）檢查
+
+已知問題：
+
+- 內建示範路網（`worker/src/data/metro_lines.json`，僅 `USE_TDX=false` 使用）缺站：R、BR、Y 線與正式資料不一致。
+- Worker 已開啟 observability，請求紀錄可能含附近查詢的座標；隱私說明已載明。是否遮蔽或關閉待決定。
+- 停車場收費欄位取自 TDX `FareDescription`，尚未以真實回應驗證。
 
 ## Phase 3 智慧通勤
 
